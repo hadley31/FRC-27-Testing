@@ -36,8 +36,6 @@ public class SwerveModuleIOSim implements SwerveModuleIO {
   private static final double kDriveKp = 0.05;
   private static final double kDriveKd = 0.0;
   private static final double kDriveKs = 0.0;
-  /** Volts per radian per second at the wheel. */
-  private static final double kDriveKv = 0.14486;
   private static final double kSteerKp = 8.0;
   private static final double kSteerKd = 0.0;
 
@@ -45,6 +43,8 @@ public class SwerveModuleIOSim implements SwerveModuleIO {
 
   /** Metres of travel per radian of wheel rotation, which for a rolling wheel is its radius. */
   private final double m_metersPerWheelRadian;
+  /** Volts per radian per second at the wheel, which follows from the motor and its gearing. */
+  private final double m_driveKv;
   private final DriveForceFeedforward m_feedforward;
 
   private final DCMotorSim m_driveSim;
@@ -62,6 +62,7 @@ public class SwerveModuleIOSim implements SwerveModuleIO {
   public SwerveModuleIOSim(
       SwerveModuleConstants<TalonFXConfiguration, TalonFXConfiguration, CANcoderConfiguration> constants) {
     m_metersPerWheelRadian = constants.WheelRadius;
+    m_driveKv = constants.DriveMotorGearRatio / kDriveGearbox.Kv;
     m_feedforward = new DriveForceFeedforward(
         Meters.of(constants.WheelRadius), constants.DriveMotorGearRatio, kDriveGearbox);
 
@@ -124,7 +125,7 @@ public class SwerveModuleIOSim implements SwerveModuleIO {
     // motor controller to hand a torque current request to.
     m_driveClosedLoop = true;
     m_driveFeedforwardVolts = kDriveKs * Math.signum(wheelRadiansPerSecond)
-        + kDriveKv * wheelRadiansPerSecond
+        + m_driveKv * wheelRadiansPerSecond
         + m_feedforward.forMotorVoltage(tractionForce).in(Volts);
     m_driveController.setSetpoint(wheelRadiansPerSecond);
   }

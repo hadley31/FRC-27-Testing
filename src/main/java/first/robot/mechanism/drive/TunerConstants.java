@@ -30,9 +30,9 @@ import com.ctre.phoenix6.swerve.SwerveModuleConstantsFactory;
 /**
  * The drivetrain's physical description, in the form Phoenix's module code expects.
  *
- * <p>Every value here belongs to one particular robot and has to be measured or tuned on it. The
- * shape of this file matches what the Tuner X swerve generator emits, so its output can be pasted in
- * to replace the placeholders below.
+ * <p>Every value here belongs to one particular robot and has to be measured or tuned on it. These are
+ * the G3-2026 robot's. The shape of this file matches what the Tuner X swerve generator emits, so its
+ * output can be pasted in to replace them.
  *
  * @see <a href=
  *      "https://v6.docs.ctr-electronics.com/en/stable/docs/tuner/tuner-swerve/index.html">Tuner X
@@ -43,30 +43,32 @@ public final class TunerConstants {
   }
 
   /** Free speed of a module at 12 V, which is what module setpoints are desaturated against. */
-  public static final LinearVelocity kSpeedAt12Volts = MetersPerSecond.of(4.69);
+  public static final LinearVelocity kSpeedAt12Volts = MetersPerSecond.of(5.23);
 
-  public static final int kPigeonId = 1;
+  public static final int kPigeonId = 10;
 
   // MARK: - Gains
 
   private static final Slot0Configs kSteerGains = new Slot0Configs()
-      .withKP(100.0)
+      .withKP(110.0)
       .withKI(0.0)
-      .withKD(0.5)
+      .withKD(1.0045)
       .withKS(0.1)
-      .withKV(1.91)
-      .withKA(0.0)
+      .withKV(2.1635)
+      .withKA(0.048083)
       .withStaticFeedforwardSign(StaticFeedforwardSignValue.UseClosedLoopSign);
 
   private static final Slot0Configs kDriveGains = new Slot0Configs()
-      .withKP(0.1)
+      .withKP(0.62678)
       .withKI(0.0)
       .withKD(0.0)
-      .withKS(0.0)
-      .withKV(0.124);
+      .withKS(0.36925)
+      .withKV(0.69585)
+      .withKA(0.044485);
 
-  private static final ClosedLoopOutputType kSteerClosedLoopOutput = ClosedLoopOutputType.TorqueCurrentFOC;
-  private static final ClosedLoopOutputType kDriveClosedLoopOutput = ClosedLoopOutputType.TorqueCurrentFOC;
+  // What the gains above were tuned for: volts, so they mean something else entirely in amps.
+  private static final ClosedLoopOutputType kSteerClosedLoopOutput = ClosedLoopOutputType.Voltage;
+  private static final ClosedLoopOutputType kDriveClosedLoopOutput = ClosedLoopOutputType.Voltage;
 
   // MARK: - Hardware
 
@@ -79,28 +81,34 @@ public final class TunerConstants {
   /** The stator current at which the wheels break traction. Tune this on the robot. */
   private static final Current kSlipCurrent = Amps.of(120.0);
 
-  private static final double kDriveGearRatio = 7.363636363636365;
-  private static final double kSteerGearRatio = 15.42857142857143;
+  private static final double kDriveGearRatio = 5.902777777777778;
+  private static final double kSteerGearRatio = 21.428571428571427;
 
   /** Drive motor turns per turn of the azimuth, from the azimuth dragging the drive stage with it. */
-  private static final double kCouplingGearRatio = 3.8181818181818183;
+  private static final double kCouplingGearRatio = 3.125;
 
-  private static final Distance kWheelRadius = Inches.of(2.167);
+  private static final Distance kWheelRadius = Inches.of(2.044);
 
-  private static final TalonFXConfiguration kDriveInitialConfigs = new TalonFXConfiguration();
+  /** The stator limit is not among these: the module code sets it from {@link #kSlipCurrent}. */
+  private static final TalonFXConfiguration kDriveInitialConfigs = new TalonFXConfiguration()
+      .withCurrentLimits(new CurrentLimitsConfigs()
+          .withSupplyCurrentLimit(Amps.of(35))
+          .withSupplyCurrentLimitEnable(true));
 
   private static final TalonFXConfiguration kSteerInitialConfigs = new TalonFXConfiguration()
       // An azimuth needs very little torque, so a low limit buys brownout headroom for free.
       .withCurrentLimits(new CurrentLimitsConfigs()
-          .withStatorCurrentLimit(Amps.of(60))
-          .withStatorCurrentLimitEnable(true));
+          .withStatorCurrentLimit(Amps.of(50))
+          .withStatorCurrentLimitEnable(true)
+          .withSupplyCurrentLimit(Amps.of(20))
+          .withSupplyCurrentLimitEnable(true));
 
   private static final CANcoderConfiguration kEncoderInitialConfigs = new CANcoderConfiguration();
 
   // MARK: - Simulation
 
-  private static final MomentOfInertia kSteerInertia = KilogramSquareMeters.of(0.004);
-  private static final MomentOfInertia kDriveInertia = KilogramSquareMeters.of(0.025);
+  private static final MomentOfInertia kSteerInertia = KilogramSquareMeters.of(0.01);
+  private static final MomentOfInertia kDriveInertia = KilogramSquareMeters.of(0.01);
   private static final Voltage kSteerFrictionVoltage = Volts.of(0.2);
   private static final Voltage kDriveFrictionVoltage = Volts.of(0.2);
 
@@ -131,33 +139,33 @@ public final class TunerConstants {
   private static final boolean kInvertLeftSide = false;
   private static final boolean kInvertRightSide = true;
 
-  private static final int kFrontLeftDriveMotorId = 3;
-  private static final int kFrontLeftSteerMotorId = 2;
-  private static final int kFrontLeftEncoderId = 1;
-  private static final Angle kFrontLeftEncoderOffset = Rotations.of(0.0);
-  private static final Distance kFrontLeftXPos = Inches.of(10);
-  private static final Distance kFrontLeftYPos = Inches.of(10);
+  private static final int kFrontLeftDriveMotorId = 11;
+  private static final int kFrontLeftSteerMotorId = 12;
+  private static final int kFrontLeftEncoderId = 13;
+  private static final Angle kFrontLeftEncoderOffset = Rotations.of(-0.357666015625);
+  private static final Distance kFrontLeftXPos = Inches.of(9.125);
+  private static final Distance kFrontLeftYPos = Inches.of(12.625);
 
-  private static final int kFrontRightDriveMotorId = 5;
-  private static final int kFrontRightSteerMotorId = 4;
-  private static final int kFrontRightEncoderId = 2;
-  private static final Angle kFrontRightEncoderOffset = Rotations.of(0.0);
-  private static final Distance kFrontRightXPos = Inches.of(10);
-  private static final Distance kFrontRightYPos = Inches.of(-10);
+  private static final int kFrontRightDriveMotorId = 14;
+  private static final int kFrontRightSteerMotorId = 15;
+  private static final int kFrontRightEncoderId = 16;
+  private static final Angle kFrontRightEncoderOffset = Rotations.of(-0.25390625);
+  private static final Distance kFrontRightXPos = Inches.of(9.125);
+  private static final Distance kFrontRightYPos = Inches.of(-12.625);
 
-  private static final int kBackLeftDriveMotorId = 7;
-  private static final int kBackLeftSteerMotorId = 6;
-  private static final int kBackLeftEncoderId = 3;
-  private static final Angle kBackLeftEncoderOffset = Rotations.of(0.0);
-  private static final Distance kBackLeftXPos = Inches.of(-10);
-  private static final Distance kBackLeftYPos = Inches.of(10);
+  private static final int kBackLeftDriveMotorId = 17;
+  private static final int kBackLeftSteerMotorId = 18;
+  private static final int kBackLeftEncoderId = 19;
+  private static final Angle kBackLeftEncoderOffset = Rotations.of(-0.349365234375);
+  private static final Distance kBackLeftXPos = Inches.of(-9.125);
+  private static final Distance kBackLeftYPos = Inches.of(12.625);
 
-  private static final int kBackRightDriveMotorId = 9;
-  private static final int kBackRightSteerMotorId = 8;
-  private static final int kBackRightEncoderId = 4;
-  private static final Angle kBackRightEncoderOffset = Rotations.of(0.0);
-  private static final Distance kBackRightXPos = Inches.of(-10);
-  private static final Distance kBackRightYPos = Inches.of(-10);
+  private static final int kBackRightDriveMotorId = 20;
+  private static final int kBackRightSteerMotorId = 21;
+  private static final int kBackRightEncoderId = 22;
+  private static final Angle kBackRightEncoderOffset = Rotations.of(0.41552734375);
+  private static final Distance kBackRightXPos = Inches.of(-9.125);
+  private static final Distance kBackRightYPos = Inches.of(-12.625);
 
   public static final SwerveModuleConstants<TalonFXConfiguration, TalonFXConfiguration, CANcoderConfiguration> kFrontLeft = kModuleFactory
       .createModuleConstants(

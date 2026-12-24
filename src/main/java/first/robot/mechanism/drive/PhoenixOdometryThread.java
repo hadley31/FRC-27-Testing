@@ -1,6 +1,6 @@
 package first.robot.mechanism.drive;
 
-import static first.robot.util.Constants.ElectricalConstants.CAN_BUS;
+import static first.robot.util.Constants.ElectricalConstants.DRIVE_BUS;
 import static org.wpilib.units.Units.Hertz;
 
 import java.util.ArrayList;
@@ -27,7 +27,7 @@ import com.ctre.phoenix6.StatusSignal;
  * falls back to sleeping and refreshing.
  */
 public final class PhoenixOdometryThread extends Thread {
-  private static final Frequency kFrequency = CAN_BUS.isNetworkFD() ? Hertz.of(250) : Hertz.of(100);
+  private static final Frequency kFrequency = DRIVE_BUS.isNetworkFD() ? Hertz.of(250) : Hertz.of(100);
 
   /**
    * Held while the main loop copies the queues out, so that a single pass of this thread is never
@@ -115,7 +115,7 @@ public final class PhoenixOdometryThread extends Thread {
       try {
         if (m_signals.isEmpty()) {
           Thread.sleep((long) (1000.0 / kFrequency.in(Hertz)));
-        } else if (CAN_BUS.isNetworkFD()) {
+        } else if (DRIVE_BUS.isNetworkFD()) {
           BaseStatusSignal.waitForAll(2.0 / kFrequency.in(Hertz), m_signals);
         } else {
           Thread.sleep((long) (1000.0 / kFrequency.in(Hertz)));

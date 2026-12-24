@@ -4,7 +4,8 @@
 
 package first.robot;
 
-import static first.robot.util.Constants.ElectricalConstants.CAN_BUS;
+import static first.robot.util.Constants.ElectricalConstants.DRIVE_BUS;
+import static first.robot.util.Constants.ElectricalConstants.MECHANISM_BUS;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
@@ -23,6 +24,7 @@ import org.wpilib.math.geometry.Pose2d;
 
 import com.ctre.phoenix6.configs.CANcoderConfiguration;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
+import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.swerve.SwerveModuleConstants;
 
 import first.lib.mechanism.angle.TalonFXAngleMechanismIO;
@@ -30,6 +32,7 @@ import first.lib.mechanism.angularvelocity.TalonFXAngularVelocityMechanismIO;
 import first.lib.tuning.TrackedTunables;
 import first.lib.util.LoggedTracer;
 import first.lib.util.SchedulerLogger;
+import first.robot.mechanism.MechanismConstants;
 import first.robot.mechanism.drive.Drive;
 import first.robot.mechanism.drive.GyroIO;
 import first.robot.mechanism.drive.GyroIOPigeon2;
@@ -90,12 +93,20 @@ public class Robot extends LoggedOpModeRobot {
         createSwerveModuleIO(TunerConstants.kFrontRight),
         createSwerveModuleIO(TunerConstants.kBackLeft),
         createSwerveModuleIO(TunerConstants.kBackRight));
-    flywheel = new Flywheel(new TalonFXAngularVelocityMechanismIO(0, CAN_BUS));
-    turret = new Turret(new TalonFXAngleMechanismIO(1, CAN_BUS));
-    hood = new Hood(new TalonFXAngleMechanismIO(2, CAN_BUS));
-    feeder = new Feeder(new TalonFXAngularVelocityMechanismIO(3, CAN_BUS));
-    intakePivot = new IntakePivot(new TalonFXAngleMechanismIO(4, CAN_BUS));
-    intakeRollers = new IntakeRollers(new TalonFXAngularVelocityMechanismIO(5, CAN_BUS));
+    flywheel = new Flywheel(new TalonFXAngularVelocityMechanismIO(
+        MechanismConstants.kFlywheelLeaderId, MECHANISM_BUS, MechanismConstants.flywheelConfig())
+        .withFollower(MechanismConstants.kFlywheelFollowerId, MotorAlignmentValue.Opposed));
+    turret = new Turret(new TalonFXAngleMechanismIO(
+        MechanismConstants.kTurretId, MECHANISM_BUS, MechanismConstants.turretConfig()));
+    hood = new Hood(new TalonFXAngleMechanismIO(
+        MechanismConstants.kHoodId, MECHANISM_BUS, MechanismConstants.hoodConfig()));
+    feeder = new Feeder(new TalonFXAngularVelocityMechanismIO(
+        MechanismConstants.kFeederLeaderId, MECHANISM_BUS, MechanismConstants.feederConfig())
+        .withFollower(MechanismConstants.kFeederFollowerId, MotorAlignmentValue.Aligned));
+    intakePivot = new IntakePivot(new TalonFXAngleMechanismIO(
+        MechanismConstants.kIntakePivotId, MECHANISM_BUS, MechanismConstants.intakePivotConfig()));
+    intakeRollers = new IntakeRollers(new TalonFXAngularVelocityMechanismIO(
+        MechanismConstants.kIntakeRollersId, MECHANISM_BUS, MechanismConstants.intakeRollersConfig()));
 
     var poseEstimator = new PoseEstimator(drive.getKinematics(), Tuning.kOdometryTiltCompensation, Tuning.kWallClamp);
 
@@ -164,7 +175,7 @@ public class Robot extends LoggedOpModeRobot {
   /** The gyro for the current mode. Simulation runs without one and lets odometry infer heading. */
   private static GyroIO createGyroIO() {
     return Constants.RobotModeConstants.CURRENT_MODE == Mode.REAL
-        ? new GyroIOPigeon2(TunerConstants.kPigeonId, CAN_BUS)
+        ? new GyroIOPigeon2(TunerConstants.kPigeonId, DRIVE_BUS)
         : new GyroIO() {
         };
   }

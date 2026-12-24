@@ -33,9 +33,9 @@ public class RobotCommandFactory {
    * bearing itself. Any value works -- {@link ShotCalculationUtil#chassisHeadingForTurretBore}
    * subtracts it -- so this can move without touching the arithmetic.
    *
-   * <p>CONFIRM AGAINST MECHANICAL: nothing in the code defines the turret's parked or hard-stop
-   * angle, and a wrong value here is silently wrong. The chassis would aim off by exactly this
-   * angle, with nothing pointing at the cause.
+   * <p>It has to be inside the turret's travel, and it is only as good as the turret's zero: if zero
+   * is not straight ahead, the chassis aims off by exactly the difference, with nothing pointing at
+   * the cause.
    */
   private static final Angle kFixedTurretAngle = Degrees.zero();
 

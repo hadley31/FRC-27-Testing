@@ -48,7 +48,11 @@ public class Constants {
   }
 
   public static final class ElectricalConstants {
-    public static final CANBus CAN_BUS = new CANBus("CANivore");
+    /** The swerve modules and the gyro, which have to share one bus to be sampled together. */
+    public static final CANBus DRIVE_BUS = new CANBus("drive");
+
+    /** Everything else. */
+    public static final CANBus MECHANISM_BUS = new CANBus("mechs");
   }
 
   public static final class RobotGeometryConstants {

@@ -6,9 +6,11 @@ import org.wpilib.units.measure.AngularVelocity;
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.StatusSignal;
-import com.ctre.phoenix6.configs.Slot0Configs;
+import com.ctre.phoenix6.configs.TalonFXConfiguration;
+import com.ctre.phoenix6.controls.Follower;
 import com.ctre.phoenix6.controls.VelocityTorqueCurrentFOC;
 import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.signals.MotorAlignmentValue;
 
 import first.lib.util.PhoenixUtil;
 import first.lib.mechanism.Gains;
@@ -19,12 +21,36 @@ public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechani
   private final StatusSignal<AngularVelocity> m_angularVelocity;
   private final VelocityTorqueCurrentFOC m_control;
 
-  public TalonFXAngularVelocityMechanismIO(int port, CANBus bus) {
+  /** Everything the motor was told about the mechanism. */
+  private final TalonFXConfiguration m_config;
+
+  /**
+   * @param config how the mechanism is geared and limited. Required rather than optional, because a
+   *     motor left on factory settings measures rotor turns whatever it is geared to
+   */
+  public TalonFXAngularVelocityMechanismIO(int port, CANBus bus, TalonFXConfiguration config) {
     m_motor = new TalonFX(port, bus);
+    m_config = config;
+    PhoenixUtil.tryUntilOk(() -> m_motor.getConfigurator().apply(m_config));
 
     m_position = m_motor.getPosition();
     m_angularVelocity = m_motor.getVelocity();
     m_control = new VelocityTorqueCurrentFOC(0);
+  }
+
+  /**
+   * Adds a second motor driving the same mechanism, which does whatever this one does from here on.
+   *
+   * @param port the second motor's CAN id, on the same bus as the first
+   * @param alignment whether it is mounted the same way round as the first or facing it
+   * @return this, so the motor can be added where the IO is built
+   */
+  public TalonFXAngularVelocityMechanismIO withFollower(int port, MotorAlignmentValue alignment) {
+    var follower = new TalonFX(port, m_motor.getNetwork());
+    PhoenixUtil.tryUntilOk(() -> follower.getConfigurator().apply(m_config));
+    PhoenixUtil.tryUntilOk(
+        () -> follower.setControl(new Follower(m_motor.getDeviceID(), alignment)));
+    return this;
   }
 
   @Override
@@ -47,7 +73,7 @@ public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechani
 
   @Override
   public void setGains(Gains gains) {
-    var slot0Configs = new Slot0Configs()
+    var slot0Configs = m_config.Slot0
         .withKS(gains.kS())
         .withKV(gains.kV())
         .withKA(gains.kA())

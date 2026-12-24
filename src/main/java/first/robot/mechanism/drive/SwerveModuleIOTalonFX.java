@@ -1,6 +1,6 @@
 package first.robot.mechanism.drive;
 
-import static first.robot.util.Constants.ElectricalConstants.CAN_BUS;
+import static first.robot.util.Constants.ElectricalConstants.DRIVE_BUS;
 import static org.wpilib.units.Units.Hertz;
 import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.MetersPerSecond;
@@ -105,9 +105,9 @@ public class SwerveModuleIOTalonFX implements SwerveModuleIO {
     m_feedforward = new DriveForceFeedforward(
         Meters.of(constants.WheelRadius), constants.DriveMotorGearRatio, kDriveMotor);
 
-    m_driveMotor = new TalonFX(constants.DriveMotorId, CAN_BUS);
-    m_steerMotor = new TalonFX(constants.SteerMotorId, CAN_BUS);
-    m_steerEncoder = new CANcoder(constants.EncoderId, CAN_BUS);
+    m_driveMotor = new TalonFX(constants.DriveMotorId, DRIVE_BUS);
+    m_steerMotor = new TalonFX(constants.SteerMotorId, DRIVE_BUS);
+    m_steerEncoder = new CANcoder(constants.EncoderId, DRIVE_BUS);
 
     configureDriveMotor();
     configureSteerMotor();
