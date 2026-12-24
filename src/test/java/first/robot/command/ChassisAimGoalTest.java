@@ -33,6 +33,13 @@ class ChassisAimGoalTest {
   }
 
   @Test
+  void isNotAimedBeforeAnythingHasBeenAimed() {
+    // Mechanisms still sitting on the last shot's targets look ready. In auto, where nothing halts them
+    // between shots, that would feed the start of the next one while the turret is still turning.
+    assertFalse(isAimed(new ChassisAimGoal(), 0, kStill));
+  }
+
+  @Test
   void isAimedWhenOnTargetAndSettled() {
     assertTrue(isAimed(aimingAt(30), 30, kStill));
   }
@@ -81,10 +88,5 @@ class ChassisAimGoalTest {
     // Pointed 90 degrees away and spinning hard, yet aimed: the turret is doing the aiming, so this
     // gate has no business holding up the shot.
     assertTrue(isAimed(goal, 120, DegreesPerSecond.of(200)));
-  }
-
-  @Test
-  void abstainsBeforeAnythingHasBeenSet() {
-    assertTrue(isAimed(new ChassisAimGoal(), 90, DegreesPerSecond.of(200)));
   }
 }

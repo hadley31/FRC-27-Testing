@@ -101,6 +101,17 @@ class TalonFXAngleMechanismIOTest {
   }
 
   @Test
+  void theConfiguredGainsAreTheOnesInTheCodeWhateverHasBeenTuned() {
+    var config = new TalonFXConfiguration();
+    config.Slot0.withKS(1).withKV(2).withKA(3).withKG(4).withKP(5).withKI(6).withKD(7);
+    var io = new TalonFXAngleMechanismIO(kMotorId, kBus, config);
+
+    io.setGains(new Gains(0, 0, 0, 0, 50, 0, 0));
+
+    assertEquals(new Gains(1, 2, 3, 4, 5, 6, 7), io.getConfiguredGains());
+  }
+
+  @Test
   void tuningTheGainsDoesNotForgetHowGravityActs() {
     var io = new TalonFXAngleMechanismIO(kMotorId, kBus, limitedTo(Degrees.of(0), Degrees.of(40)));
     io.setGains(new Gains(0, 0, 0, 2.5, 60, 0, 0));

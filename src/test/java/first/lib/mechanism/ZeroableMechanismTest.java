@@ -35,7 +35,6 @@ class ZeroableMechanismTest {
     @Override
     public void updateInputs(AngleMechanismInputsAutoLogged inputs) {
       inputs.currentAngle = m_raw.minus(m_offset);
-      inputs.targetAngle = m_commandedRaw.minus(m_offset);
     }
 
     @Override
@@ -52,6 +51,11 @@ class ZeroableMechanismTest {
     @Override
     public void setZeroOffset(Angle offset) {
       m_offset = offset;
+    }
+
+    @Override
+    public Gains getConfiguredGains() {
+      return Gains.kZero;
     }
 
     @Override
@@ -182,7 +186,6 @@ class ZeroableMechanismTest {
     arm.zero();
 
     arm.setTarget(Degrees.of(10));
-    arm.readInputs();
 
     // The caller said 10 and gets 10 back; the 40 the hardware was actually given never surfaces.
     assertEquals(10.0, arm.getTarget().in(Degrees), 1e-9);

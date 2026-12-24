@@ -72,8 +72,16 @@ public class SwerveInputStream {
         robotPoseSupplier, headingController, () -> 0.0, () -> 0.0, () -> 0.0);
   }
 
+  /**
+   * Turns a stick axis into a drive command: flipped, because a controller reads negative for forward
+   * and left, and squared for finer control at low speed.
+   *
+   * @param deadband how much of the stick's own travel does nothing. Taken off before squaring, which
+   *     would otherwise stretch a 5% deadband to 22% of the travel
+   */
   public static double applyControllerStickMapping(double value, double deadband) {
-    return MathUtil.applyDeadband(-value * Math.abs(value), deadband);
+    double stick = MathUtil.applyDeadband(value, deadband);
+    return -stick * Math.abs(stick);
   }
 
   /** Translation and rotation both straight from the sticks. */

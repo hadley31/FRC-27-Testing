@@ -24,17 +24,12 @@ public abstract class AngularVelocityMechanism<T extends AngularVelocityMechanis
     return getInputs().currentAngularVelocity;
   }
 
-  @Override
-  public AngularVelocity getTarget() {
-    return getInputs().targetAngularVelocity;
-  }
-
   public Angle getCurrentAngle() {
     return getInputs().currentAngle;
   }
 
   @Override
-  public void setTarget(AngularVelocity angularVelocity) {
+  protected void commandTarget(AngularVelocity angularVelocity) {
     getIO().setTargetAngularVelocity(angularVelocity);
   }
 

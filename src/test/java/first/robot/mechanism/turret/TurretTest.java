@@ -40,6 +40,11 @@ class TurretTest {
     }
 
     @Override
+    public Gains getConfiguredGains() {
+      return Gains.kZero;
+    }
+
+    @Override
     public void setGains(Gains gains) {
     }
 
@@ -66,6 +71,8 @@ class TurretTest {
   private void assertCommanded(double expected, double requested) {
     m_turret.setTarget(Degrees.of(requested));
     assertEquals(expected, m_io.m_target.in(Degrees), 1e-9, "asked for " + requested);
+    assertEquals(
+        expected, m_turret.getTarget().in(Degrees), 1e-9, "what the turret is compared with");
   }
 
   @Test

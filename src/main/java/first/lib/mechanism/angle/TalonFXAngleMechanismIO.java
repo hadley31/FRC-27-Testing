@@ -58,11 +58,10 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
   @Override
   public void updateInputs(AngleMechanismInputsAutoLogged inputs) {
     BaseStatusSignal.refreshAll(m_position, m_angularVelocity);
-    // Both angles reported in the zeroed frame; the velocity needs no offset, since moving the
-    // frame does not change how fast the rotor is turning.
+    // The angle is reported in the zeroed frame; the velocity needs no offset, since moving the frame
+    // does not change how fast the rotor is turning.
     inputs.currentAngle = m_position.getValue().minus(m_zeroOffset);
     inputs.currentAngularVelocity = m_angularVelocity.getValue();
-    inputs.targetAngle = m_control.getPositionMeasure().minus(m_zeroOffset);
   }
 
   @Override
@@ -110,9 +109,14 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
   }
 
   @Override
+  public Gains getConfiguredGains() {
+    return PhoenixUtil.gainsOf(m_config.Slot0);
+  }
+
+  @Override
   public void setGains(Gains gains) {
     // Onto the slot it was configured with, which also says how gravity acts on the mechanism.
-    var slot0Configs = m_config.Slot0
+    var slot0Configs = m_config.Slot0.clone()
         .withKS(gains.kS())
         .withKV(gains.kV())
         .withKA(gains.kA())

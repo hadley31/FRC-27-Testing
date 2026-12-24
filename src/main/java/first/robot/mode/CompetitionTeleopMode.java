@@ -6,6 +6,7 @@ import org.wpilib.command3.StateMachine;
 import org.wpilib.opmode.PeriodicOpMode;
 import org.wpilib.opmode.Teleop;
 
+import first.lib.command3.ButtonTransitions;
 import first.robot.Robot;
 import first.robot.command.RobotCommandFactory;
 import first.robot.mechanism.drive.DriveHeadingController;
@@ -60,7 +61,7 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
     robot.intakePivot.setDefaultCommand(m_robotCommands.stowIntakePivot());
     robot.intakeRollers.setDefaultCommand(m_robotCommands.haltIntakeRollers());
     robot.feeder.setDefaultCommand(m_robotCommands.haltFeeder());
-    robot.turret.setDefaultCommand(m_robotCommands.haltTurret());
+    robot.turret.setDefaultCommand(m_robotCommands.trackHubWithTurret());
     robot.hood.setDefaultCommand(m_robotCommands.stowHood());
     robot.flywheel.setDefaultCommand(m_robotCommands.haltFlywheel());
 
@@ -126,9 +127,10 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
      * DEFINE TRANSITIONS
     */
     stateMachine.switchFromAny().to(stowState).when(m_driverControls.setModeToStow());
-    stowState.switchTo(intakeState).when(m_driverControls.setModeToIntake());
-    stowState.switchTo(revFlywheelState).when(m_driverControls.setModeToScore());
-    revFlywheelState.switchTo(autoAimAndShootState).when(m_driverControls.setModeToScore());
+    ButtonTransitions.switchOnPress(stowState, intakeState, m_driverControls.setModeToIntake());
+    ButtonTransitions.switchOnPress(stowState, revFlywheelState, m_driverControls.setModeToScore());
+    ButtonTransitions.switchOnPress(
+        revFlywheelState, autoAimAndShootState, m_driverControls.setModeToScore());
 
     /*
      * DEFINE INITIAL STATE

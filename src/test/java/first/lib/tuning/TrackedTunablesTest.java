@@ -90,17 +90,43 @@ class TrackedTunablesTest {
 
   @Test
   void onlyPersistentValuesAreFlaggedForTheServerToSave() {
-    TrackedTunables.addPersistentDouble("Test/Persistent", 2.0);
-    TrackedTunables.addPersistentMeasure("Test/PersistentAngle", Degrees.of(1));
+    TrackedTunables.addPersistentDouble("Test/Persistent", 2.0).set(3.0);
+    TrackedTunables.addPersistentMeasure("Test/PersistentAngle", Degrees.of(1)).set(Degrees.of(2));
     // A persisted kill switch from a debug session would still be set at the next event.
-    TrackedTunables.addBoolean("Test/Switch", false);
-    TrackedTunables.addMeasure("Test/Angle", Degrees.of(1));
+    TrackedTunables.addBoolean("Test/Switch", false).set(true);
+    TrackedTunables.addMeasure("Test/Angle", Degrees.of(1)).set(Degrees.of(2));
     s_server.update();
 
     assertTrue(s_inst.getTopic("/Tunables/Test/Persistent").isPersistent());
     assertTrue(s_inst.getTopic("/Tunables/Test/PersistentAngle").isPersistent());
     assertFalse(s_inst.getTopic("/Tunables/Test/Switch").isPersistent());
     assertFalse(s_inst.getTopic("/Tunables/Test/Angle").isPersistent());
+  }
+
+  @Test
+  void aValueNobodyTunedDoesNotHideANewCodeDefault() {
+    TrackedTunables.addPersistentDouble("Test/Untouched", 0.0);
+    s_server.update();
+
+    // A code deploy: same robot, new number in the source.
+    s_server.reboot();
+
+    assertEquals(40.0, TrackedTunables.addPersistentDouble("Test/Untouched", 40.0).get());
+  }
+
+  @Test
+  void aTunedValueStopsBeingSavedOnceItIsInTheCode() {
+    TrackedTunables.addPersistentDouble("Test/Committed", 1.0);
+    s_server.edit("/Tunables/Test/Committed", 3.5);
+
+    // The tuned number has been copied into the source, which is where it belongs.
+    s_server.reboot();
+    TrackedTunables.addPersistentDouble("Test/Committed", 3.5);
+    s_server.update();
+
+    // So the next change to the source is not up against a copy of the last one.
+    s_server.reboot();
+    assertEquals(5.0, TrackedTunables.addPersistentDouble("Test/Committed", 5.0).get());
   }
 
   @Test
@@ -135,7 +161,7 @@ class TrackedTunablesTest {
     // server takes a topic's properties only from whoever publishes it first.
     try (var dashboard = s_inst.getDoubleTopic("/Tunables/Test/Raced").publish();
         var other = s_inst.getDoubleArrayTopic("/Tunables/Test/RacedArray").publish()) {
-      TrackedTunables.addPersistentMeasure("Test/Raced", Degrees.of(1));
+      TrackedTunables.addPersistentMeasure("Test/Raced", Degrees.of(1)).set(Degrees.of(2));
       TrackedTunables.addDoubleArray("Test/RacedArray", new double[] {1.0}, true, () -> {
       });
       s_server.update();

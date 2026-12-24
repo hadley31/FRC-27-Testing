@@ -1,6 +1,7 @@
 package first.robot.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -61,6 +62,19 @@ class SwerveInputStreamTest {
   private static void assertVelocity(double vx, double vy, ChassisVelocities actual) {
     assertEquals(vx, actual.vx, kEpsilon, "field X");
     assertEquals(vy, actual.vy, kEpsilon, "field Y");
+  }
+
+  @Test
+  void theDeadbandIsAShareOfTheSticksTravel() {
+    assertEquals(0.0, SwerveInputStream.applyControllerStickMapping(0.05, 0.05), kEpsilon);
+    assertEquals(0.0, SwerveInputStream.applyControllerStickMapping(-0.05, 0.05), kEpsilon);
+
+    // Past it the robot moves, gently at first, and full stick is still full speed. A controller reads
+    // negative for forward and left.
+    double justPast = SwerveInputStream.applyControllerStickMapping(-0.10, 0.05);
+    assertTrue(justPast > 0 && justPast < 0.01, "got " + justPast);
+    assertEquals(1.0, SwerveInputStream.applyControllerStickMapping(-1.0, 0.05), kEpsilon);
+    assertEquals(-1.0, SwerveInputStream.applyControllerStickMapping(1.0, 0.05), kEpsilon);
   }
 
   @Test

@@ -42,6 +42,10 @@ import org.wpilib.util.Alert;
  * <p>A measured number -- a gain, an offset, a table -- is what persistence is for: a tuning session
  * should survive the restarts between matches. Use an {@code addPersistent} method.
  *
+ * <p>Only a value that differs from the code is saved. Saving the rest would freeze the defaults of the
+ * day the robot first ran: a gain nobody has tuned would come back as the zero it once was, and beat
+ * the one since written in code.
+ *
  * <p>A <em>behaviour</em> switch is the opposite. A persisted kill switch from a Thursday debug
  * session will quietly still be set at Saturday's event, so a switch resets to its code default at
  * every boot, and that default is the <em>competition</em> behaviour.
@@ -165,6 +169,9 @@ public final class TrackedTunables {
    * column say, so whatever owns it is what can say whether the whole still matches the code. See
    * {@code TunableShotProfile}.
    *
+   * <p>The same goes for {@link #setSaved}: a persistent array is saved until its owner says it need
+   * not be.
+   *
    * @param name the name to publish under
    * @param codeDefault the value used until something is saved
    * @param persistent whether the robot saves the value across a reboot
@@ -197,8 +204,39 @@ public final class TrackedTunables {
     return tunable;
   }
 
-  /** Updates the alert and the logged outputs. Call once per loop from {@code Robot}. */
+  /**
+   * Says whether the server should go on saving a persistent value. Everything but an array is looked
+   * after by {@link #refresh()}.
+   *
+   * @param name the name the value was declared under
+   * @param saved false once it matches the code, so that a new default in code can take over
+   */
+  public static void setSaved(String name, boolean saved) {
+    setPathSaved(ntPath(name), saved);
+  }
+
+  private static void setPathSaved(String path, boolean saved) {
+    if (Logger.hasReplaySource()) {
+      return;
+    }
+
+    var topic = NetworkTableInstance.getDefault().getTopic(path);
+    if (topic.isPersistent() != saved) {
+      topic.setPersistent(saved);
+    }
+  }
+
+  /**
+   * Updates the alert, the logged outputs, and which values are being saved. Call once per loop from
+   * {@code Robot}.
+   */
   public static void refresh() {
+    s_declared.forEach((path, declaration) -> {
+      if (declaration.persistent()) {
+        setPathSaved(path, !declaration.isDefault());
+      }
+    });
+
     String[] nonDefault = s_declared.entrySet().stream()
         .filter(entry -> !entry.getValue().isDefault())
         .map(entry -> "%s = %s (code: %s)".formatted(
@@ -264,11 +302,17 @@ public final class TrackedTunables {
       boolean persistent) {
     String path = ntPath(name);
 
-    if (s_declared.putIfAbsent(path, new Declaration(value, codeDefault, persistent)) != null) {
+    var declaration = new Declaration(value, codeDefault, persistent);
+
+    if (s_declared.putIfAbsent(path, declaration) != null) {
       throw new IllegalArgumentException("Duplicate tunable: '" + path + "'");
     }
 
     publish(name, tunable);
+
+    if (persistent) {
+      setPathSaved(path, !declaration.isDefault());
+    }
   }
 
   /**

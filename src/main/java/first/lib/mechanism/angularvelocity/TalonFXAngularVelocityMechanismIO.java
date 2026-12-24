@@ -58,7 +58,6 @@ public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechani
     BaseStatusSignal.refreshAll(m_position, m_angularVelocity);
     inputs.currentAngle = m_position.getValue();
     inputs.currentAngularVelocity = m_angularVelocity.getValue();
-    inputs.targetAngularVelocity = m_control.getVelocityMeasure();
   }
 
   @Override
@@ -72,8 +71,13 @@ public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechani
   }
 
   @Override
+  public Gains getConfiguredGains() {
+    return PhoenixUtil.gainsOf(m_config.Slot0);
+  }
+
+  @Override
   public void setGains(Gains gains) {
-    var slot0Configs = m_config.Slot0
+    var slot0Configs = m_config.Slot0.clone()
         .withKS(gains.kS())
         .withKV(gains.kV())
         .withKA(gains.kA())

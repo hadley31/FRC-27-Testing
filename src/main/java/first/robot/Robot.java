@@ -237,6 +237,7 @@ public class Robot extends LoggedOpModeRobot {
   public void robotPeriodic() {
     LoggedTracer.reset();
     LoggedTracer.traced("Scheduler.run", Scheduler.getDefault()::run);
+    state.logTriggers();
     SchedulerLogger.log(Scheduler.getDefault());
 
     // Every span opened this loop should have been closed by now, so anything still open never

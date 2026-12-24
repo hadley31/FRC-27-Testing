@@ -26,18 +26,13 @@ public abstract class PositionMechanism<T extends PositionMechanismIO>
     return getInputs().currentPosition;
   }
 
-  @Override
-  public Distance getTarget() {
-    return getInputs().targetPosition;
-  }
-
   /** Unaffected by the zero offset: moving the frame does not change how fast it is travelling. */
   public LinearVelocity getCurrentVelocity() {
     return getInputs().currentVelocity;
   }
 
   @Override
-  public void setTarget(Distance position) {
+  protected void commandTarget(Distance position) {
     getIO().setTargetPosition(position);
   }
 

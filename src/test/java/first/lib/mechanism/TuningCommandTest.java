@@ -27,11 +27,19 @@ import first.lib.tuning.TunableServer;
  * Covers when {@link G3Mechanism#tuningCommand()} writes gains. On a Talon that is a blocking CAN
  * config write that retries, so one per loop overruns every loop it runs in, and none at all is a
  * tuning session where nothing the person types does anything.
+ *
+ * <p>Also covers which gains a mechanism has before anybody presses the button, which is all a match
+ * ever sees.
  */
 class TuningCommandTest {
   private static final class RecordingIO implements AngleMechanismIO {
+    private final Gains m_configured;
     private final List<Gains> m_gains = new ArrayList<>();
     private Angle m_target = Degrees.of(0);
+
+    RecordingIO(Gains configured) {
+      m_configured = configured;
+    }
 
     @Override
     public void updateInputs(AngleMechanismInputsAutoLogged inputs) {
@@ -52,6 +60,11 @@ class TuningCommandTest {
     }
 
     @Override
+    public Gains getConfiguredGains() {
+      return m_configured;
+    }
+
+    @Override
     public void setGains(Gains gains) {
       m_gains.add(gains);
     }
@@ -62,8 +75,8 @@ class TuningCommandTest {
   }
 
   private static final class Arm extends AngleMechanism<RecordingIO> {
-    Arm() {
-      super(new RecordingIO());
+    Arm(Gains configured) {
+      super(new RecordingIO(configured));
     }
   }
 
@@ -95,8 +108,33 @@ class TuningCommandTest {
   }
 
   @Test
+  void savedGainsReachTheMotorWithoutTheTuningCommand() {
+    new Arm(Gains.kZero);
+    m_server.edit("/Tunables/Tuning/Arm/kP", 4.0);
+
+    m_server.reboot();
+    var arm = new Arm(Gains.kZero);
+
+    assertEquals(List.of(withKP(4)), arm.getIO().m_gains);
+  }
+
+  @Test
+  void gainsFromCodeAreLeftAloneUntilOthersAreSaved() {
+    var before = new Arm(Gains.kZero);
+    m_server.update();
+    assertEquals(List.of(), before.getIO().m_gains);
+
+    // Gains are written into the code and deployed. The robot has run before, without them.
+    m_server.reboot();
+    var arm = new Arm(withKP(6));
+
+    assertEquals(withKP(6), arm.getTuningState().gains(), "tuning should start from the code");
+    assertEquals(List.of(), arm.getIO().m_gains, "the motor was built with these already");
+  }
+
+  @Test
   void gainsAreWrittenOnceOnEntryAndOncePerEdit() {
-    var arm = new Arm();
+    var arm = new Arm(Gains.kZero);
     var written = arm.getIO().m_gains;
     var scheduler = Scheduler.getDefault();
     Command tuning = arm.tuningCommand();

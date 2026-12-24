@@ -108,10 +108,7 @@ public class RobotState {
         .and(RobotModeTriggers.teleop())
         .and(m_inAllianceZoneTrigger.negate());
 
-    m_isPreparedToShootTrigger = m_flywheel.isNearTargetTrigger()
-        .and(m_hood.isNearTargetTrigger())
-        .and(m_turret.isNearTargetTrigger())
-        .and(() -> m_flywheel.getTarget().gt(kShootingFlywheelFloor))
+    m_isPreparedToShootTrigger = new Trigger(this::isPreparedToShoot)
         .debounce(Seconds.of(0.1), DebounceType.FALLING);
 
     Tunables.publish("Field", m_field2d);
@@ -127,9 +124,6 @@ public class RobotState {
 
     Logger.recordOutput("RobotState/Toggles/FixedTurretModeEnabled", isFixedTurretModeEnabled());
     Logger.recordOutput("RobotState/Toggles/AutoAimEnabled", isAutoAimEnabled());
-    Logger.recordOutput("RobotState/Triggers/InAllianceZone", m_inAllianceZoneTrigger.getAsBoolean());
-    Logger.recordOutput("RobotState/Triggers/IsPreparedToShoot", m_isPreparedToShootTrigger.getAsBoolean());
-    Logger.recordOutput("RobotState/Triggers/IsFeeding", m_isFeedingTrigger.getAsBoolean());
     Logger.recordOutput("RobotState/Geometry/TurretPose", getTurretPose());
     Logger.recordOutput("RobotState/Odometry/FieldRelativeSpeeds", getFieldRelativeSpeeds());
     Logger.recordOutput("RobotState/Odometry/FieldRelativeTurretSpeeds", getFieldRelativeTurretSpeeds());
@@ -144,6 +138,16 @@ public class RobotState {
 
     m_robotPoseBuffer.addSample(timestamp.in(Seconds), robotPose);
     m_field2d.setRobotPose(robotPose);
+  }
+
+  /**
+   * Logs the triggers as the commands saw them this loop. Call once the scheduler has run: it is what
+   * updates them, after {@link #periodic()}.
+   */
+  public void logTriggers() {
+    Logger.recordOutput("RobotState/Triggers/InAllianceZone", m_inAllianceZoneTrigger.getAsBoolean());
+    Logger.recordOutput("RobotState/Triggers/IsPreparedToShoot", m_isPreparedToShootTrigger.getAsBoolean());
+    Logger.recordOutput("RobotState/Triggers/IsFeeding", m_isFeedingTrigger.getAsBoolean());
   }
 
   /**
@@ -264,9 +268,13 @@ public class RobotState {
   /**
    * The field-relative velocity of the turret pivot, which differs from the chassis's whenever the
    * chassis is rotating: the pivot rides on a lever arm, so it sweeps even in place.
+   *
+   * @param robotPose the pose to answer for, which may be a projected one. Its heading turns both the
+   *     chassis velocity and the lever arm into the field frame
    */
   public ChassisVelocities getFieldRelativeTurretSpeeds(Pose2d robotPose) {
-    ChassisVelocities robotSpeeds = getFieldRelativeSpeeds();
+    ChassisVelocities robotSpeeds =
+        getRobotRelativeSpeeds().toFieldRelative(robotPose.getRotation());
 
     // v = omega x r, with r the mounting offset rotated into the field frame.
     Translation2d leverArm = RobotGeometryConstants.kRobotToTurret.rotateBy(robotPose.getRotation());
@@ -293,6 +301,15 @@ public class RobotState {
 
   // MARK: - Conditions
 
+  /** Whether the flywheel, hood and turret are all where they were last told to be, right now. */
+  public boolean isPreparedToShoot() {
+    return m_flywheel.isNearTarget()
+        && m_hood.isNearTarget()
+        && m_turret.isNearTarget()
+        && m_flywheel.getTarget().gt(kShootingFlywheelFloor);
+  }
+
+  /** {@link #isPreparedToShoot()}, held for a moment so that a brief dip does not end a shot. */
   public Trigger isPreparedToShootTrigger() {
     return m_isPreparedToShootTrigger;
   }

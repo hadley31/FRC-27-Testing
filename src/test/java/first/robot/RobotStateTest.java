@@ -1,8 +1,11 @@
 package first.robot;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Meters;
+import static org.wpilib.units.Units.RPM;
 import static org.wpilib.units.Units.Seconds;
 
 import java.util.ArrayList;
@@ -12,6 +15,7 @@ import java.util.Optional;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.wpilib.command3.Scheduler;
 import org.wpilib.driverstation.internal.DriverStationBackend;
 import org.wpilib.fields.Fields;
 import org.wpilib.hardware.hal.AllianceStationID;
@@ -110,6 +114,11 @@ class RobotStateTest {
     }
 
     @Override
+    public Gains getConfiguredGains() {
+      return Gains.kZero;
+    }
+
+    @Override
     public void setGains(Gains gains) {
     }
 
@@ -125,6 +134,11 @@ class RobotStateTest {
 
     @Override
     public void setTargetAngularVelocity(org.wpilib.units.measure.AngularVelocity velocity) {
+    }
+
+    @Override
+    public Gains getConfiguredGains() {
+      return Gains.kZero;
     }
 
     @Override
@@ -156,6 +170,7 @@ class RobotStateTest {
 
   private FakeDrive m_drive;
   private Turret m_turret;
+  private Flywheel m_flywheel;
   private RobotState m_state;
 
   @BeforeAll
@@ -182,12 +197,13 @@ class RobotStateTest {
   private RobotState newState(AprilTagVision vision) {
     m_drive = new FakeDrive();
     m_turret = new Turret(new StubAngleIO());
+    m_flywheel = new Flywheel(new StubVelocityIO());
 
     // Tilt compensation and the wall clamp are off so that a posed pose comes back unchanged.
     var poseEstimator = new PoseEstimator(m_drive.getKinematics(), () -> false, () -> false);
 
     m_state = new RobotState(
-        m_drive, m_turret, new Hood(new StubAngleIO()), new Flywheel(new StubVelocityIO()),
+        m_drive, m_turret, new Hood(new StubAngleIO()), m_flywheel,
         vision, poseEstimator, Fields.DEFAULT_FIELD.loadField());
     return m_state;
   }
@@ -287,6 +303,21 @@ class RobotStateTest {
   }
 
   @Test
+  void turretVelocityIsTurnedByTheProjectedHeading() {
+    var state = newState();
+    double omega = Math.PI / 2 / 0.5;
+    m_drive.m_robotRelativeSpeeds = new ChassisVelocities(1.0, 0.0, omega);
+
+    TurretSnapshot snapshot = state.getTurretSnapshot(Seconds.of(0.5));
+
+    // The robot will have turned to face +Y by then, so its forward velocity will be along +Y too.
+    assertEquals(90.0, snapshot.robotRotation().getDegrees(), 1e-6);
+    Translation2d leverArm = expectedOffset(Rotation2d.CCW_90DEG);
+    assertEquals(-leverArm.getY() * omega, snapshot.fieldRelativeVelocity().vx, 1e-6);
+    assertEquals(1.0 + leverArm.getX() * omega, snapshot.fieldRelativeVelocity().vy, 1e-6);
+  }
+
+  @Test
   void zeroLatencySnapshotMatchesTheCurrentTurretPose() {
     var state = newState();
     state.resetPose(new Pose2d(1.0, 1.0, Rotation2d.CCW_90DEG));
@@ -312,6 +343,27 @@ class RobotStateTest {
 
     assertEquals(halfLength, clamped.getX(), kEpsilon);
     assertEquals(halfWidth, clamped.getY(), kEpsilon);
+  }
+
+  // MARK: - Readiness
+
+  @Test
+  void movingTheAimEndsReadinessAtOnceThoughTheTriggerHoldsOn() {
+    var state = newState();
+    var triggers = Scheduler.getDefault().getDefaultEventLoop();
+    m_flywheel.setTarget(RPM.of(3000));
+    m_flywheel.getInputs().currentAngularVelocity = RPM.of(3000);
+
+    triggers.poll();
+    assertTrue(state.isPreparedToShoot());
+    assertTrue(state.isPreparedToShootTrigger().getAsBoolean());
+
+    m_turret.setTarget(Degrees.of(90));
+
+    triggers.poll();
+    assertFalse(state.isPreparedToShoot(), "the turret has yet to move");
+    // Which is why a shot may not be started on the trigger's word alone.
+    assertTrue(state.isPreparedToShootTrigger().getAsBoolean(), "held through a brief dip");
   }
 
   // MARK: - Pose resets

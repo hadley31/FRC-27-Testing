@@ -2,6 +2,7 @@ package first.lib.mechanism;
 
 import java.util.function.Supplier;
 
+import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.inputs.LoggableInputs;
 import org.wpilib.command3.Command;
 import org.wpilib.command3.Mechanism;
@@ -42,6 +43,7 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
   private final I m_inputs;
   private final UnitDoubleConverter<U> m_measureType;
   private final TuningState<U> m_tuningState;
+  private U m_target;
 
   /**
    * @param io the IO layer to command and read
@@ -54,7 +56,17 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
     m_io = io;
     m_inputs = inputs;
     m_measureType = measureType;
-    m_tuningState = new TuningState<>(getName(), measureType.of(0.0));
+    recordTarget(measureType.of(0.0));
+
+    Gains configuredGains = io.getConfiguredGains();
+    m_tuningState = new TuningState<>(getName(), measureType.of(0.0), configuredGains);
+
+    // Gains saved in a tuning session have to reach the motor at boot. Only the tuning command would
+    // take them there otherwise, and nobody runs that in a match.
+    Gains gains = m_tuningState.gains();
+    if (!gains.equals(configuredGains)) {
+      io.setGains(gains);
+    }
 
     getRegisteredScheduler().addPeriodic(this::update);
 
@@ -109,9 +121,33 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
 
   public abstract U getCurrentMeasurement();
 
-  public abstract U getTarget();
+  /**
+   * What this mechanism was last told to do.
+   *
+   * <p>Remembered here rather than read back from the IO as an input. Inputs are replaced from the log
+   * during replay, so a changed command would be judged against the target the old code chose.
+   */
+  public final U getTarget() {
+    return m_target;
+  }
 
-  public abstract void setTarget(U target);
+  /** Sends the mechanism to {@code target}. */
+  public void setTarget(U target) {
+    recordTarget(target);
+    commandTarget(target);
+  }
+
+  /** Hands a target to the IO. Called by {@link #setTarget}, which is what everything else uses. */
+  protected abstract void commandTarget(U target);
+
+  private void recordTarget(U target) {
+    m_target = target;
+
+    // In the base unit, like the inputs it is compared with. The logger would otherwise keep whatever
+    // unit each caller happened to use, and the numbers would change meaning from one to the next.
+    Logger.recordOutput(
+        getLogPrefix() + "/Target", target.baseUnitMagnitude(), target.baseUnit());
+  }
 
   public void halt() {
     getIO().halt();

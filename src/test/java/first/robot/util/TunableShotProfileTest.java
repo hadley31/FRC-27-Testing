@@ -206,8 +206,37 @@ class TunableShotProfileTest {
     }
   }
 
+  @Test
+  void aTableNobodyTunedDoesNotHideANewlyCommittedOne() {
+    persistent();
+    s_server.update();
+
+    s_server.reboot();
+    var tunable = persistent(kEditedTable);
+
+    assertEquals(kEditedTable, tunable.table());
+    assertTrue(tunable.isDefault());
+  }
+
+  @Test
+  void aTableTunedInOneColumnIsSavedWhole() {
+    // The edited table differs from the default in its flywheel speeds alone.
+    persistent();
+    publish("Persisted", kEditedTable);
+
+    // Every column of the newly committed table is different, and none of them may be mixed in.
+    s_server.reboot();
+    var tunable = persistent(
+        ShotProfileTable.of(row(12.0, 1.5, 7.0, 1100.0), row(22.0, 2.5, 17.0, 2100.0)));
+
+    assertEquals(kEditedTable, tunable.table());
+  }
+
   private static TunableShotProfile persistent() {
-    return TunableShotProfile.persistent(
-        "TunableShotProfileTest/Persisted", kLatency, kDefaultTable);
+    return persistent(kDefaultTable);
+  }
+
+  private static TunableShotProfile persistent(ShotProfileTable committed) {
+    return TunableShotProfile.persistent("TunableShotProfileTest/Persisted", kLatency, committed);
   }
 }

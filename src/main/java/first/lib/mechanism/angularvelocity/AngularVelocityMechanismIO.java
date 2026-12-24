@@ -20,7 +20,6 @@ public interface AngularVelocityMechanismIO
   public static class AngularVelocityMechanismInputs {
     public Angle currentAngle = Degrees.of(0);
     public AngularVelocity currentAngularVelocity = RPM.of(0);
-    public AngularVelocity targetAngularVelocity = RPM.of(0);
   }
 
   public void setTargetAngularVelocity(AngularVelocity angularVelocity);

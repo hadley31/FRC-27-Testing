@@ -171,8 +171,7 @@ public class RobotCommandFactory {
 
             m_robot.flywheel.setTarget(parameters.targetFlywheelSpeed());
             m_robot.hood.setTarget(parameters.targetHoodAngle());
-            m_robot.turret.setTarget(
-                fixedTurret ? kFixedTurretAngle : parameters.targetTurretAngle());
+            m_robot.turret.setTarget(turretTarget(parameters));
 
             goal.set(
                 ShotCalculationUtil.chassisHeadingForTurretBore(
@@ -241,7 +240,9 @@ public class RobotCommandFactory {
 
     return Command.noRequirements(coroutine -> {
       while (true) {
-        coroutine.waitUntil(onTarget);
+        // Starting asks for more than carrying on does. The trigger holds through a brief dip, so for
+        // a moment after the aim moves it still speaks for the old one.
+        coroutine.waitUntil(() -> onTarget.getAsBoolean() && m_robot.state.isPreparedToShoot());
         coroutine.await(
             feedFuel().until(() -> !onTarget.getAsBoolean()).named("Feed While Aimed"));
       }
@@ -251,8 +252,9 @@ public class RobotCommandFactory {
   // MARK: - Turret
 
   /**
-   * The turret's default command: tracks the hub while {@link Tuning#kAutoAim} is set, and holds
-   * whatever it was last told when it is not.
+   * The turret's default command: aims at the hub while {@link Tuning#kAutoAim} is set, and holds
+   * whatever it was last told when it is not. In {@link Tuning#kFixedTurretMode} aiming the turret
+   * means parking it, since the chassis is what will turn.
    *
    * <p>One long-running command that reads the toggle each cycle, rather than a command gated by the
    * toggle. A default command's binding is scheduled continuously while its mechanism is free, so a
@@ -269,7 +271,7 @@ public class RobotCommandFactory {
     return m_robot.turret.run(coroutine -> {
       while (true) {
         if (m_robot.state.isAutoAimEnabled()) {
-          m_robot.turret.setTarget(calculateShot(currentTurretSnapshot()).targetTurretAngle());
+          m_robot.turret.setTarget(turretTarget(calculateShot(currentTurretSnapshot())));
         }
 
         coroutine.yield();
@@ -279,8 +281,11 @@ public class RobotCommandFactory {
         .named("Track Hub With Turret");
   }
 
-  public Command haltTurret() {
-    return m_robot.turret.haltCommand();
+  /** Where the turret belongs for a shot: on target, unless the chassis is doing the aiming. */
+  private Angle turretTarget(ShotParameters parameters) {
+    return m_robot.state.isFixedTurretModeEnabled()
+        ? kFixedTurretAngle
+        : parameters.targetTurretAngle();
   }
 
   // MARK: - Feeder

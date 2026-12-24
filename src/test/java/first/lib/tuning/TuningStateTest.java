@@ -38,7 +38,7 @@ class TuningStateTest {
 
   @Test
   void aSetpointGivenInAnotherUnitIsTheSameSetpoint() {
-    var state = new TuningState<>("Thing", Degrees.of(0));
+    var state = new TuningState<>("Thing", Degrees.of(0), Gains.kZero);
 
     state.setSetpoint(Rotations.of(0.5));
 
@@ -47,7 +47,7 @@ class TuningStateTest {
 
   @Test
   void everyGainIsReadFromItsOwnTopic() {
-    var state = new TuningState<>("Gains", Degrees.of(0));
+    var state = new TuningState<>("Gains", Degrees.of(0), Gains.kZero);
 
     String[] names = {"kS", "kV", "kA", "kG", "kP", "kI", "kD"};
     for (int i = 0; i < names.length; i++) {
@@ -58,24 +58,31 @@ class TuningStateTest {
   }
 
   @Test
+  void everyGainStartsAtItsOwnCodeValue() {
+    var codeGains = new Gains(1, 2, 3, 4, 5, 6, 7);
+
+    assertEquals(codeGains, new TuningState<>("Gains", Degrees.of(0), codeGains).gains());
+  }
+
+  @Test
   void aSecondStateForTheSameNameIsRejected() {
-    new TuningState<>("Thing", Degrees.of(0));
+    new TuningState<>("Thing", Degrees.of(0), Gains.kZero);
 
     // Two instances of a mechanism would share one kP, with only the first hearing an edit to it --
     // a bug you find on the field.
     assertThrows(
         IllegalArgumentException.class,
-        () -> new TuningState<>("Thing", Degrees.of(0)));
+        () -> new TuningState<>("Thing", Degrees.of(0), Gains.kZero));
   }
 
   @Test
   void aTuningSessionSurvivesAReboot() {
-    new TuningState<>("Persisted", Degrees.of(0));
+    new TuningState<>("Persisted", Degrees.of(0), Gains.kZero);
     s_server.edit("/Tunables/Tuning/Persisted/kP", 4.25);
     s_server.edit("/Tunables/Tuning/Persisted/Setpoint", Degrees.of(30).in(Radians));
 
     s_server.reboot();
-    var state = new TuningState<>("Persisted", Degrees.of(0));
+    var state = new TuningState<>("Persisted", Degrees.of(0), Gains.kZero);
 
     assertEquals(4.25, state.gains().kP());
     assertEquals(30.0, state.setpoint().in(Degrees), 1e-9);

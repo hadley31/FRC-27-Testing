@@ -21,6 +21,7 @@ import org.wpilib.units.measure.AngularVelocity;
 class ChassisAimGoal {
   private Rotation2d m_heading = Rotation2d.ZERO;
   private boolean m_chassisAiming = false;
+  private boolean m_isSet = false;
 
   /**
    * @param chassisAiming whether the chassis is the thing doing the aiming this cycle. False leaves
@@ -29,6 +30,7 @@ class ChassisAimGoal {
   void set(Rotation2d heading, boolean chassisAiming) {
     m_heading = heading;
     m_chassisAiming = chassisAiming;
+    m_isSet = true;
   }
 
   Rotation2d heading() {
@@ -49,13 +51,18 @@ class ChassisAimGoal {
    * cause. The aim is only worth believing once the rotation has settled.
    *
    * <p>Abstains -- reports true -- whenever the chassis is not aiming, so a turret-aimed shot is
-   * gated by exactly what it was before this existed.
+   * gated by the mechanisms alone. The exception is before the first {@link #set}, when nothing has
+   * been aimed yet: the mechanisms may well be on target then, but it is the last shot's target.
    */
   boolean isAimed(
       Rotation2d currentHeading,
       AngularVelocity rotationRate,
       Angle tolerance,
       AngularVelocity settledRate) {
+    if (!m_isSet) {
+      return false;
+    }
+
     if (!m_chassisAiming) {
       return true;
     }

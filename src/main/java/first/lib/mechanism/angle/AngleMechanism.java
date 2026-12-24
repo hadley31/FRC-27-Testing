@@ -25,18 +25,13 @@ public abstract class AngleMechanism<T extends AngleMechanismIO>
     return getInputs().currentAngle;
   }
 
-  @Override
-  public Angle getTarget() {
-    return getInputs().targetAngle;
-  }
-
   /** Unaffected by the zero offset: moving the frame does not change how fast it is turning. */
   public AngularVelocity getCurrentAngularVelocity() {
     return getInputs().currentAngularVelocity;
   }
 
   @Override
-  public void setTarget(Angle angle) {
+  protected void commandTarget(Angle angle) {
     getIO().setTargetAngle(angle);
   }
 

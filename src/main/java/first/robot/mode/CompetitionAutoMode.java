@@ -8,6 +8,7 @@ import org.wpilib.command3.Scheduler;
 import org.wpilib.driverstation.Alliance;
 import org.wpilib.driverstation.MatchState;
 import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.opmode.Autonomous;
 import org.wpilib.opmode.PeriodicOpMode;
 import org.wpilib.units.measure.Time;
@@ -74,6 +75,11 @@ public class CompetitionAutoMode extends PeriodicOpMode {
         robot.state::getRobotPose,
         new DriveHeadingController(
             Constants.DriveConstants.kMaxAngularVelocity, "SwerveInputStream/Auto")));
+
+    // A path commands the drivetrain only while it runs, and the last velocity holds until the next one.
+    // Without this the robot drifts while it shoots, and drives on once it has run out of paths.
+    robot.drive.setDefaultCommand(
+        robot.drive.driveCommand(ChassisVelocities::new, "Stand Still"));
 
     DrivePathController pathController = new DrivePathController(robot.state::getRobotPose, robot.drive::drive);
 

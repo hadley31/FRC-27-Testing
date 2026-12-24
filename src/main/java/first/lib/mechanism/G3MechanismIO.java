@@ -9,6 +9,12 @@ import org.littletonrobotics.junction.inputs.LoggableInputs;
  * @param <I> the inputs class this IO populates
  */
 public interface G3MechanismIO<I extends LoggableInputs> extends LoggedComponentIO<I> {
+  /**
+   * The gains this IO was built with, which is what the code says they should be. They are where tuning
+   * starts from, and what the mechanism runs until something else has been saved.
+   */
+  public Gains getConfiguredGains();
+
   public void setGains(Gains gains);
 
   public void halt();

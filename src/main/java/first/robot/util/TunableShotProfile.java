@@ -1,5 +1,9 @@
 package first.robot.util;
 
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+
 import org.littletonrobotics.junction.Logger;
 import org.wpilib.tunable.Tunable;
 import org.wpilib.units.measure.Time;
@@ -59,6 +63,8 @@ import first.lib.tuning.TrackedTunables;
 public final class TunableShotProfile {
   private final String m_name;
   private final ShotProfileTable m_competitionDefault;
+  private final boolean m_persistent;
+  private final List<String> m_columnNames = new ArrayList<>();
   private final Tunable<double[]> m_distances;
   private final Tunable<double[]> m_timeOfFlight;
   private final Tunable<double[]> m_hoodAngle;
@@ -71,6 +77,7 @@ public final class TunableShotProfile {
       String name, Time actuationLatency, ShotProfileTable competitionDefault, boolean persistent) {
     m_name = name;
     m_competitionDefault = competitionDefault;
+    m_persistent = persistent;
     m_accepted = competitionDefault;
     m_profile = competitionDefault.toProfile(actuationLatency);
 
@@ -94,8 +101,10 @@ public final class TunableShotProfile {
    */
   private Tunable<double[]> column(String column, double[] committed, boolean persistent) {
     Logger.recordOutput(m_name + "/Default/" + column, committed);
-    return TrackedTunables.addDoubleArray(
-        m_name + "/" + column, committed, persistent, this::rebuild);
+
+    String name = m_name + "/" + column;
+    m_columnNames.add(name);
+    return TrackedTunables.addDoubleArray(name, committed, persistent, this::rebuild);
   }
 
   /**
@@ -149,8 +158,26 @@ public final class TunableShotProfile {
     rebuild();
   }
 
+  /**
+   * Has the columns saved for as long as any of them differs from the committed table, and none of them
+   * once they all match. Together, because a table saved in part would come back as some of the tuned
+   * columns beside some of the committed ones.
+   */
+  private void updateSaved() {
+    boolean differs = !Arrays.equals(m_distances.get(), m_competitionDefault.distanceColumn())
+        || !Arrays.equals(m_timeOfFlight.get(), m_competitionDefault.timeOfFlightColumn())
+        || !Arrays.equals(m_hoodAngle.get(), m_competitionDefault.hoodAngleColumn())
+        || !Arrays.equals(m_flywheelVelocity.get(), m_competitionDefault.flywheelColumn());
+
+    m_columnNames.forEach(name -> TrackedTunables.setSaved(name, differs));
+  }
+
   /** Validates the columns as they stand, and takes them if they make a usable table. */
   private void rebuild() {
+    if (m_persistent) {
+      updateSaved();
+    }
+
     var result = ShotProfileTable.validate(
         m_distances.get(),
         m_timeOfFlight.get(),

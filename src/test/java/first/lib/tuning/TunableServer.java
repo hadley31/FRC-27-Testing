@@ -92,9 +92,13 @@ public final class TunableServer implements AutoCloseable {
     start(saved);
   }
 
-  /** Applies whatever dashboards have edited, and publishes whatever the robot has. */
+  /**
+   * Runs a loop as far as tunables are concerned: applies whatever dashboards have edited, publishes
+   * whatever the robot has, and refreshes {@link TrackedTunables}.
+   */
   public void update() {
     TunableRegistry.update();
+    TrackedTunables.refresh();
   }
 
   /** Edits a number the way a dashboard does, and runs a loop. */

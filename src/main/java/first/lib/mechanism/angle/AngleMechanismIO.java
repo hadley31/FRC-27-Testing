@@ -12,9 +12,9 @@ import first.lib.mechanism.ZeroableMechanismIO;
 /**
  * Reads and commands a mechanism's angle, in the zeroed frame.
  *
- * <p>{@link ZeroableMechanismIO} is where the raw sensor reading lives: {@code currentAngle} and
- * {@code targetAngle} below are both already offset, so nothing above an implementation of this has
- * a raw encoder value to get wrong.
+ * <p>{@link ZeroableMechanismIO} is where the raw sensor reading lives: {@code currentAngle} below is
+ * already offset and so is what {@link #setTargetAngle} takes, so nothing above an implementation of
+ * this has a raw encoder value to get wrong.
  */
 public interface AngleMechanismIO
     extends ZeroableMechanismIO<AngleMechanismInputsAutoLogged, Angle> {
@@ -25,7 +25,6 @@ public interface AngleMechanismIO
   @AutoLog
   public static class AngleMechanismInputs {
     public Angle currentAngle = Degrees.of(0);
-    public Angle targetAngle = Degrees.of(0);
     public AngularVelocity currentAngularVelocity = RPM.of(0);
   }
 

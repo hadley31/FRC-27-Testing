@@ -111,7 +111,6 @@ public class TalonFXFusedCANcoderAngleMechanismIO implements AngleMechanismIO {
     // Already zeroed, by the sensor. Nothing to subtract and nothing to remember.
     inputs.currentAngle = m_position.getValue();
     inputs.currentAngularVelocity = m_angularVelocity.getValue();
-    inputs.targetAngle = m_control.getPositionMeasure();
   }
 
   @Override
@@ -143,6 +142,11 @@ public class TalonFXFusedCANcoderAngleMechanismIO implements AngleMechanismIO {
   @Override
   public void halt() {
     m_motor.stopMotor();
+  }
+
+  @Override
+  public Gains getConfiguredGains() {
+    return Gains.kZero;
   }
 
   @Override

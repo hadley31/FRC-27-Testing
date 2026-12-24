@@ -31,18 +31,19 @@ public class TuningState<U extends Measure<?>> {
   /**
    * @param mechanismName the name this mechanism's values are filed under
    * @param initialSetpoint the setpoint until one has been saved
+   * @param codeGains the gains until others have been saved
    */
-  public TuningState(String mechanismName, U initialSetpoint) {
+  public TuningState(String mechanismName, U initialSetpoint, Gains codeGains) {
     String prefix = "Tuning/" + mechanismName;
 
     m_setpoint = TrackedTunables.addPersistentMeasure(prefix + "/Setpoint", initialSetpoint);
-    m_kS = TrackedTunables.addPersistentDouble(prefix + "/kS", 0.0);
-    m_kV = TrackedTunables.addPersistentDouble(prefix + "/kV", 0.0);
-    m_kA = TrackedTunables.addPersistentDouble(prefix + "/kA", 0.0);
-    m_kG = TrackedTunables.addPersistentDouble(prefix + "/kG", 0.0);
-    m_kP = TrackedTunables.addPersistentDouble(prefix + "/kP", 0.0);
-    m_kI = TrackedTunables.addPersistentDouble(prefix + "/kI", 0.0);
-    m_kD = TrackedTunables.addPersistentDouble(prefix + "/kD", 0.0);
+    m_kS = TrackedTunables.addPersistentDouble(prefix + "/kS", codeGains.kS());
+    m_kV = TrackedTunables.addPersistentDouble(prefix + "/kV", codeGains.kV());
+    m_kA = TrackedTunables.addPersistentDouble(prefix + "/kA", codeGains.kA());
+    m_kG = TrackedTunables.addPersistentDouble(prefix + "/kG", codeGains.kG());
+    m_kP = TrackedTunables.addPersistentDouble(prefix + "/kP", codeGains.kP());
+    m_kI = TrackedTunables.addPersistentDouble(prefix + "/kI", codeGains.kI());
+    m_kD = TrackedTunables.addPersistentDouble(prefix + "/kD", codeGains.kD());
   }
 
   /** The current setpoint. */
