@@ -27,8 +27,7 @@ import com.ctre.phoenix6.swerve.SwerveModuleConstants;
 
 import first.lib.mechanism.angle.TalonFXAngleMechanismIO;
 import first.lib.mechanism.angularvelocity.TalonFXAngularVelocityMechanismIO;
-import first.lib.tuning.LoggedNetworkInput;
-import first.lib.tuning.LoggedTunables;
+import first.lib.tuning.TrackedTunables;
 import first.lib.util.LoggedTracer;
 import first.lib.util.SchedulerLogger;
 import first.robot.mechanism.drive.Drive;
@@ -117,7 +116,7 @@ public class Robot extends LoggedOpModeRobot {
     state = new RobotState(drive, turret, hood, flywheel, vision, poseEstimator, field);
     var geometryViz = new RobotGeometryViz(state, intakePivot);
 
-    Scheduler.getDefault().addPeriodic(LoggedTunables::refresh);
+    Scheduler.getDefault().addPeriodic(TrackedTunables::refresh);
     Scheduler.getDefault().addPeriodic(state::periodic);
 
     // After state::periodic, so the model is drawn from the pose estimate this loop produced
@@ -226,11 +225,6 @@ public class Robot extends LoggedOpModeRobot {
   @Override
   public void robotPeriodic() {
     LoggedTracer.reset();
-
-    // Before the scheduler, so every periodic callback, trigger and command reads this loop's
-    // values. LoggedTunables::refresh also depends on it, and runs from the scheduler.
-    LoggedTracer.traced("LoggedNetworkInput.refreshAll", LoggedNetworkInput::refreshAll);
-
     LoggedTracer.traced("Scheduler.run", Scheduler.getDefault()::run);
     SchedulerLogger.log(Scheduler.getDefault());
 

@@ -33,6 +33,7 @@ import choreo.auto.AutoTrajectory;
 import choreo.trajectory.SwerveSample;
 import choreo.trajectory.Trajectory;
 import first.lib.auto.DynamicAutoChooser.ChainTolerance;
+import first.lib.tuning.TunableServer;
 
 /**
  * Exercises the graph the slots are populated from: which segments may open an auto, which may
@@ -42,9 +43,9 @@ import first.lib.auto.DynamicAutoChooser.ChainTolerance;
  * paths, so a seam can be made to meet or not meet on purpose. {@link #theProjectsOwnPathsChainAsTheFilesSay()}
  * is the one that holds the real ones to account.
  *
- * <p>The slots are fakes. On the robot they are AdvantageKit choosers, whose only contract that
+ * <p>The slots are fakes. On the robot they are WPILib {@code Selectable}s, whose only contract that
  * matters here is the one {@link FakeSlot} copies: a pick that is no longer on offer falls back to
- * the default, which is what makes the slots after a changed one clear themselves.
+ * the default, which is what keeps the slots after a changed one legal.
  */
 class DynamicAutoChooserTest {
   private static final Pose2d kTrench = new Pose2d(4.0, 7.0, Rotation2d.ZERO);
@@ -583,9 +584,9 @@ class DynamicAutoChooserTest {
 
   @Test
   void theNetworkBackedSlotsWorkAndAreSharedPerKey() {
-    // The production slots, which the rest of these tests fake out. AdvantageKit cannot unregister
-    // a dashboard input, so asking twice for one key has to hand back the same slot rather than a
-    // second publisher on the same topics.
+    // The production slots, which the rest of these tests fake out. An opmode rebuilds its chooser
+    // every time it is selected, so asking twice for one key has to hand back the same slot rather
+    // than a second one that the dashboard is not connected to.
     AutoSegment out = driving("Out", path("out", kTrench, kAtRest, kShootSpot, kAtRest),
         new AtomicInteger());
     ChooserSlot<AutoSegment> first =
@@ -604,9 +605,42 @@ class DynamicAutoChooserTest {
   }
 
   @Test
+  void aDashboardPickIsUsedWhileItIsOnOffer() {
+    AutoSegment out = driving("Out", path("out", kTrench, kAtRest, kShootSpot, kAtRest),
+        new AtomicInteger());
+    AutoSegment back = driving("Back", path("back", kShootSpot, kAtRest, kTrench, kAtRest),
+        new AtomicInteger());
+    String key = "DynamicAutoChooserTest/Picked/Segment 1";
+
+    SequencedMap<String, AutoSegment> both = ChooserSlot.options();
+    both.put("Out", out);
+    both.put("Back", back);
+    SequencedMap<String, AutoSegment> onlyOut = ChooserSlot.options();
+    onlyOut.put("Out", out);
+
+    try (TunableServer server = new TunableServer();
+        var pick = NetworkTableInstance.getDefault()
+            .getStringTopic("/Tunables/" + key + "/selected/tune").publish()) {
+      ChooserSlot<AutoSegment> slot = ChooserSlot.networkBacked(key);
+      slot.setOptions(both, out);
+      server.update();
+
+      pick.set("Back");
+      server.update();
+      assertSame(back, slot.getSelected());
+
+      slot.setOptions(onlyOut, out);
+      assertSame(out, slot.getSelected(), "a pick that is not on offer must never be run");
+
+      slot.setOptions(both, out);
+      assertSame(back, slot.getSelected(), "the pick is still what the dashboard says");
+    }
+  }
+
+  @Test
   void theProductionSlotsPublishWhereTheDashboardHasToLook() {
-    // The robot's own configuration, down to the alliance being set: AdvantageKit choosers, real
-    // paths, flipping on. What this pins down is the NT topics the drive team's widgets bind to.
+    // The robot's own configuration, down to the alliance being set: networked slots, real paths,
+    // flipping on. What this pins down is the NT topics the drive team's widgets bind to.
     DriverStationSim.setAllianceStationId(AllianceStationID.RED_1);
     DriverStationSim.notifyNewData();
     DriverStationBackend.refreshData();
@@ -615,8 +649,9 @@ class DynamicAutoChooserTest {
     AutoFactory factory = factory();
     String key = "DynamicAutoChooserTest/Published";
 
-    try (DynamicAutoChooser chooser = new DynamicAutoChooser(
-        key, 6, () -> factory.newRoutine("Published Routine"))) {
+    try (TunableServer server = new TunableServer();
+        DynamicAutoChooser chooser = new DynamicAutoChooser(
+            key, 6, () -> factory.newRoutine("Published Routine"))) {
       AtomicInteger builds = new AtomicInteger();
       AutoSegment pass = trajectorySegment("Pass", "LeftTrenchFuelBumpShoot", builds);
       AutoSegment back = trajectorySegment("Return", "LeftBumpShootToLeftStartTrench", builds);
@@ -626,12 +661,13 @@ class DynamicAutoChooserTest {
       chooser.setDefaultSequence(pass, back);
 
       chooser.poll();
+      server.update();
 
       assertEquals(List.of(), chooser.getProblems());
       assertEquals("Pass + Return", chooser.getSequenceDescription());
 
       var inst = NetworkTableInstance.getDefault();
-      String slotOne = "/" + key + "/Segment 1";
+      String slotOne = "/Tunables/" + key + "/Segment 1";
 
       assertEquals(
           "Selectable",
@@ -643,7 +679,7 @@ class DynamicAutoChooserTest {
       assertEquals("Pass", inst.getStringTopic(slotOne + "/default").subscribe("").get());
       assertEquals(
           List.of("None", "Return"),
-          List.of(inst.getStringArrayTopic("/" + key + "/Segment 2/options")
+          List.of(inst.getStringArrayTopic("/Tunables/" + key + "/Segment 2/options")
               .subscribe(new String[0]).get()));
     }
   }

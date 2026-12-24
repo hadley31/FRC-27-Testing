@@ -1,28 +1,21 @@
 package first.lib.mechanism;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
-import static org.wpilib.units.Units.Rotations;
-
-import java.nio.file.Files;
+import static org.wpilib.units.Units.Radians;
 
 import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.wpilib.backend.NetworkTablesTunableBackend;
-import org.wpilib.networktables.MultiSubscriber;
 import org.wpilib.networktables.NetworkTableInstance;
-import org.wpilib.tunable.TunableRegistry;
 import org.wpilib.units.measure.Angle;
 
 import first.lib.mechanism.angle.AngleMechanism;
 import first.lib.mechanism.angle.AngleMechanismIO;
 import first.lib.mechanism.angle.AngleMechanismInputsAutoLogged;
-import first.lib.tuning.LoggedTunables;
+import first.lib.tuning.TunableServer;
 
 /**
  * Covers what has to hold for a zero pressed on the dashboard to be worth anything: the mechanism
@@ -88,46 +81,25 @@ class ZeroableMechanismTest {
     }
   }
 
-  private static MultiSubscriber s_subAll;
+  private static TunableServer s_server;
 
   @BeforeAll
-  static void startServer() throws Exception {
-    var inst = NetworkTableInstance.getDefault();
-    inst.startServer(Files.createTempFile("nt-zeroable-test", ".json").toString(), "", "", 0);
-    s_subAll = new MultiSubscriber(inst, new String[] {""});
+  static void startServer() {
+    s_server = new TunableServer();
   }
 
   @AfterAll
   static void stopServer() {
-    s_subAll.close();
-    NetworkTableInstance.getDefault().stopServer();
+    s_server.close();
   }
 
   @BeforeEach
-  void setUp() {
-    // Before any mechanism is built: a mechanism's constructor publishes its own buttons.
-    TunableRegistry.reset();
-    TunableRegistry.registerBackend(
-        "", new NetworkTablesTunableBackend(NetworkTableInstance.getDefault(), "/Tunables"));
+  void startFresh() {
+    s_server.wipe();
   }
 
-  @AfterEach
-  void tearDown() {
-    TunableRegistry.reset();
-    // Every mechanism here claims paths under its own name, and the registry rejects a duplicate,
-    // so the next test could not build one without this.
-    LoggedTunables.reset();
-
-    // The stored value outlives the registry that published it -- that is what persistence means --
-    // so every test here would otherwise start from whatever the last one zeroed to.
-    var inst = NetworkTableInstance.getDefault();
-    for (String name : new String[] {"Arm", "OtherArm"}) {
-      try (var publisher =
-          inst.getDoubleTopic("/Tuning/" + name + "/ZeroOffset (Degree)").publish()) {
-        publisher.set(0.0);
-        inst.flush();
-      }
-    }
+  private static String offsetTopic(String name) {
+    return "/Tunables/Tuning/" + name + "/ZeroOffset";
   }
 
   @Test
@@ -172,34 +144,34 @@ class ZeroableMechanismTest {
     arm.getIO().m_raw = Degrees.of(12.5);
     arm.readInputs();
     arm.zero();
+    s_server.update();
 
-    // The unit is part of the path, so nobody has to guess degrees from radians -- see
-    // LoggedTunableMeasure.
-    var topic = NetworkTableInstance.getDefault().getDoubleTopic("/Tuning/Arm/ZeroOffset (Degree)");
-    assertTrue(topic.exists(), "the offset should be published under the mechanism's name");
-    assertEquals(12.5, topic.subscribe(0.0).get(), 1e-9);
+    // Labelled with its unit, so a dashboard can offer degrees without having to guess.
+    var topic = NetworkTableInstance.getDefault().getDoubleTopic(offsetTopic("Arm"));
+    assertEquals(12.5, Radians.of(topic.subscribe(0.0).get()).in(Degrees), 1e-9);
+    assertEquals("\"rad\"", topic.getProperty("unit"));
 
     // And persistent, which is the whole reason it is a stored value rather than a field.
-    assertTrue(arm.getZeroOffset().isPersistent());
+    assertTrue(topic.isPersistent());
   }
 
   @Test
-  void anOffsetStoredBeforeTheRobotStartedReachesTheIo() {
-    var inst = NetworkTableInstance.getDefault();
+  void aZeroIsStillThereAfterAReboot() {
+    var before = new Arm();
+    before.getIO().m_raw = Degrees.of(7.5);
+    before.readInputs();
+    before.zero();
+    s_server.update();
 
-    try (var publisher = inst.getDoubleTopic("/Tuning/Arm/ZeroOffset (Degree)").publish()) {
-      publisher.set(7.5);
-      inst.flush();
+    // What a reboot looks like: the mechanism is new, the stored offset is not. The constructor is
+    // what has to carry it across, since nothing else would.
+    s_server.reboot();
+    var arm = new Arm();
+    arm.getIO().m_raw = Degrees.of(7.5);
+    arm.readInputs();
 
-      // What a reboot looks like: the mechanism is new, the stored offset is not. The constructor is
-      // what has to carry it across, since nothing else would.
-      var arm = new Arm();
-      arm.getIO().m_raw = Degrees.of(7.5);
-      arm.readInputs();
-
-      assertEquals(7.5, arm.getIO().m_offset.in(Degrees), 1e-9);
-      assertEquals(0.0, arm.getCurrentMeasurement().in(Degrees), 1e-9);
-    }
+    assertEquals(7.5, arm.getIO().m_offset.in(Degrees), 1e-9);
+    assertEquals(0.0, arm.getCurrentMeasurement().in(Degrees), 1e-9);
   }
 
   @Test
@@ -218,19 +190,9 @@ class ZeroableMechanismTest {
   }
 
   @Test
-  void anOffsetTypedInSomeOtherUnitIsConvertedIntoThePublishedOne() {
-    var arm = new Arm();
-
-    arm.getZeroOffset().set(Rotations.of(0.25));
-    arm.getZeroOffset().periodic();
-
-    assertEquals(90.0, arm.getZeroOffset().get().in(Degrees), 1e-9);
-  }
-
-  @Test
   void theZeroButtonIsPublishedUnderTheMechanismsName() {
     new Arm();
-    TunableRegistry.update();
+    s_server.update();
 
     var inst = NetworkTableInstance.getDefault();
     String path = "/Tunables/" + ZeroableMechanism.kZeroCommandRoot + "/Arm";
@@ -245,12 +207,14 @@ class ZeroableMechanismTest {
   void twoMechanismsEachGetTheirOwnOffset() {
     var arm = new Arm();
     var otherArm = new OtherArm();
+    arm.getIO().m_raw = Degrees.of(20);
+    arm.readInputs();
+    arm.zero();
+    s_server.update();
 
-    assertNotSame(arm.getZeroOffset(), otherArm.getZeroOffset());
-
-    // Keyed by name rather than shared: two mechanisms quietly sharing one zero is a bug you find on
-    // the field.
-    assertEquals("/Tuning/Arm/ZeroOffset (Degree)", arm.getZeroOffset().path());
-    assertEquals("/Tuning/OtherArm/ZeroOffset (Degree)", otherArm.getZeroOffset().path());
+    // Named after the mechanism rather than shared: two mechanisms quietly sharing one zero is a bug
+    // you find on the field.
+    assertEquals(20.0, arm.getZeroOffset().get().in(Degrees), 1e-9);
+    assertEquals(0.0, otherArm.getZeroOffset().get().in(Degrees), 1e-9);
   }
 }

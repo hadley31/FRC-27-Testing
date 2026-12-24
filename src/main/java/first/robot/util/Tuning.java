@@ -1,6 +1,8 @@
 package first.robot.util;
 
-import first.lib.tuning.LoggedTunableBoolean;
+import org.wpilib.tunable.TunableBoolean;
+
+import first.lib.tuning.TrackedTunables;
 
 /**
  * Every feature toggle and tunable table on the robot, and the behaviour each one defaults to in a
@@ -23,14 +25,14 @@ import first.lib.tuning.LoggedTunableBoolean;
  *
  * <h2>Toggles versus tuned values</h2>
  *
- * <p>Everything below is a {@code LoggedTunableBoolean.of}, which resets to its committed default
- * every boot — that default <em>is</em> the competition behaviour. A value you actually tune
- * — a gain, a setpoint, an offset — wants the {@code persistent} factory of the matching
- * {@code LoggedTunable} type instead, so it survives the restarts between matches.
- * {@code LoggedTunables.refresh()} then raises one driver-station alert naming every persistent
- * value that no longer matches the code. Declare those here too, under their own section.
+ * <p>Every {@code addBoolean} below resets to its committed default at every boot — that default
+ * <em>is</em> the competition behaviour. A value you actually tune — a gain, a setpoint, an offset
+ * — wants one of the {@code addPersistent} methods of {@link TrackedTunables} instead, so it
+ * survives the restarts between matches. {@code TrackedTunables.refresh()} then raises one
+ * driver-station alert naming every persistent value that no longer matches the code. Declare those
+ * here too, under their own section.
  *
- * <p>Do not reach for {@code persistent} on a behaviour switch: a persisted kill switch from a
+ * <p>Do not persist a behaviour switch: a persisted kill switch from a
  * Thursday debug session will quietly still be set at Saturday's event.
  *
  * <p>A mechanism's gains and setpoint are already covered — {@code TuningState} claims them under
@@ -38,8 +40,8 @@ import first.lib.tuning.LoggedTunableBoolean;
  *
  * <p>Class initialization publishes the NT topics, so this class must first be touched from the
  * {@code Robot} constructor or later — by then {@code RobotBase} has started the NT server and
- * loaded any persisted values. That ordering is load-bearing for a {@code LoggedTunable}: touched
- * earlier, there is no server to persist to.
+ * loaded any saved values. That ordering is load-bearing for a persistent value: touched earlier,
+ * it would find nothing saved and publish the code default over it.
  */
 public final class Tuning {
   private Tuning() {
@@ -56,7 +58,7 @@ public final class Tuning {
    * output, and export the result into {@link ShotProfile} rather than leaving it on the robot.
    */
   public static final TunableShotProfile kScoringShotProfile = TunableShotProfile.persistent(
-      "/Tuning/ShotProfile/Scoring",
+      "Tuning/ShotProfile/Scoring",
       ShotProfile.kScoringActuationLatency,
       ShotProfile.kScoringTable);
 
@@ -65,8 +67,8 @@ public final class Tuning {
    * Turning this off is the first thing to try when shots drift consistently to one side while
    * moving but land while stationary.
    */
-  public static final LoggedTunableBoolean kVelocityCompensation = LoggedTunableBoolean
-      .of("/Tuning/Shot/VelocityCompensation", true);
+  public static final TunableBoolean kVelocityCompensation =
+      TrackedTunables.addBoolean("Tuning/Shot/VelocityCompensation", true);
 
   // MARK: - Turret
 
@@ -78,7 +80,8 @@ public final class Tuning {
    * position when idle. Either way an explicit command, such as auto-aim, takes the turret and the
    * toggle has no say until that command ends.
    */
-  public static final LoggedTunableBoolean kAutoAim = LoggedTunableBoolean.of("/Tuning/Turret/AutoAim", false);
+  public static final TunableBoolean kAutoAim =
+      TrackedTunables.addBoolean("Tuning/Turret/AutoAim", false);
 
   /**
    * Whether the turret parks at a fixed angle and the <em>chassis</em> does the aiming instead.
@@ -92,8 +95,8 @@ public final class Tuning {
    * the falling one. Expect a longer time-to-shot while it is set, since a loaded chassis turns a
    * good deal slower than a turret.
    */
-  public static final LoggedTunableBoolean kFixedTurretMode = LoggedTunableBoolean.of("/Tuning/Turret/FixedTurretMode",
-      false);
+  public static final TunableBoolean kFixedTurretMode =
+      TrackedTunables.addBoolean("Tuning/Turret/FixedTurretMode", false);
 
   // MARK: - Vision
 
@@ -106,8 +109,8 @@ public final class Tuning {
    * meantime. Prefer {@link #kSingleTagEstimation} once the log shows the culprit is one-tag frames,
    * since that keeps the multi-tag ones.
    */
-  public static final LoggedTunableBoolean kEnableVisionObservations = LoggedTunableBoolean
-      .of("/Tuning/Vision/EnableVisionObservations", true);
+  public static final TunableBoolean kEnableVisionObservations =
+      TrackedTunables.addBoolean("Tuning/Vision/EnableVisionObservations", true);
 
   /**
    * Whether one-tag solves correct the pose estimate at all, or only multi-tag ones do.
@@ -119,15 +122,16 @@ public final class Tuning {
    * drifting calibration or a mounting transform measured wrong shows up there first, since a
    * one-tag solve has no second tag to contradict it.
    */
-  public static final LoggedTunableBoolean kSingleTagEstimation = LoggedTunableBoolean
-      .of("/Tuning/Vision/SingleTagEstimation", true);
+  public static final TunableBoolean kSingleTagEstimation =
+      TrackedTunables.addBoolean("Tuning/Vision/SingleTagEstimation", true);
 
   // MARK: - Odometry
 
   /** Whether the pose estimate is clamped to keep the robot footprint inside the field walls. */
-  public static final LoggedTunableBoolean kWallClamp = LoggedTunableBoolean.of("/Tuning/Odometry/WallClamp", true);
+  public static final TunableBoolean kWallClamp =
+      TrackedTunables.addBoolean("Tuning/Odometry/WallClamp", true);
 
   /** Whether wheel travel is scaled down while the robot is tilted, e.g. crossing a ramp. */
-  public static final LoggedTunableBoolean kOdometryTiltCompensation = LoggedTunableBoolean
-      .of("/Tuning/Odometry/TiltCompensation", false);
+  public static final TunableBoolean kOdometryTiltCompensation =
+      TrackedTunables.addBoolean("Tuning/Odometry/TiltCompensation", false);
 }

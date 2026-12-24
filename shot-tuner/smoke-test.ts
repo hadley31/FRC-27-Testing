@@ -10,8 +10,9 @@
  */
 import { NetworkTables, NetworkTablesTypeInfos } from 'ntcore-ts-client';
 
-const PATH = '/Tuning/ShotProfile/Scoring';
-const OUT = '/AdvantageKit/RealOutputs' + PATH;
+const PROFILE = '/Tuning/ShotProfile/Scoring';
+const PATH = '/Tunables' + PROFILE;
+const OUT = '/AdvantageKit/RealOutputs' + PROFILE;
 const COLUMNS = ['DistancesFeet', 'TimeOfFlightSeconds', 'HoodAngleDegrees', 'FlywheelRpm'];
 
 const nt = NetworkTables.getInstanceByURI('localhost');

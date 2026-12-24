@@ -46,7 +46,7 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
   /**
    * @param io the IO layer to command and read
    * @param inputs the inputs object {@code io} fills, supplied by the subclass for its dimension
-   * @param measureType the unit this mechanism is tuned in -- passed rather than left to an
+   * @param measureType the unit this mechanism is described in -- passed rather than left to an
    *     overridable method, because the tuning state built below needs it before a subclass
    *     constructor could have set anything
    */
@@ -54,15 +54,9 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
     m_io = io;
     m_inputs = inputs;
     m_measureType = measureType;
-    m_tuningState = new TuningState<>(getName(), measureType);
+    m_tuningState = new TuningState<>(getName(), measureType.of(0.0));
 
     getRegisteredScheduler().addPeriodic(this::update);
-
-    // The tuning state owns the refresh of its own values rather than letting AdvantageKit refresh
-    // them one at a time, so a cycle never hands the controller a setpoint from this loop and gains
-    // from the last. Sideloaded callbacks run before any command in the same Scheduler.run(), which
-    // is what makes that refresh land ahead of the tuning command that reads it.
-    getRegisteredScheduler().addPeriodic(m_tuningState::periodic);
 
     // Published at Tuning/Commands/<mechanism name>, so every mechanism's button sits together in
     // one place, under the same word as the setpoint and gains the button exists to exercise. It
@@ -187,18 +181,16 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
     TuningState<U> tuning = getTuningState();
 
     return run(coroutine -> {
-      // Apply once on entry. changedThisLoop() is true only for the cycle a change lands in, so a
-      // gain edited before this command was scheduled would otherwise never reach the controller.
-      getIO().setGains(tuning.gains());
-      setTarget(tuning.setpoint());
+      Gains applied = null;
 
       while (true) {
-        // One apply per edit, which is what this was always trying to say. The gains used to be
-        // org.wpilib.tunable values whose hasChanged() flag nothing ever cleared, so a single edit
-        // left this issuing a retrying blocking CAN config write every loop for the rest of the
-        // enable.
-        if (tuning.gainsChangedThisLoop()) {
-          getIO().setGains(tuning.gains());
+        // Compared with what was last applied, so there is one write on entry and one per edit.
+        // Applying gains to a Talon is a retrying blocking CAN config write, which is far too slow
+        // to repeat every loop.
+        Gains gains = tuning.gains();
+        if (!gains.equals(applied)) {
+          getIO().setGains(gains);
+          applied = gains;
         }
 
         setTarget(tuning.setpoint());
@@ -208,8 +200,8 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
   }
 
   /**
-   * The unit this mechanism's measurements are tuned in: whatever a person wants to read and type on
-   * a dashboard, which is not necessarily the unit the inputs are logged in.
+   * The unit this mechanism is described in: whatever a person would say out loud. It is not the unit
+   * its inputs are logged in, nor the one its setpoint is published in, both of which are base units.
    *
    * <p>Supplied by the unit-specialized subclasses -- {@code AngleMechanism} and friends -- alongside
    * the default tolerance, since both are properties of the dimension rather than of the mechanism.

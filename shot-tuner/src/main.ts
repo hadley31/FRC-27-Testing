@@ -8,7 +8,7 @@
 
 import { CurveChart, niceTicks } from './curve-chart';
 import { ValuesTable } from './values-table';
-import { NtSession, type Diagnostics } from './nt-session';
+import { NtSession, profileName, type Diagnostics } from './nt-session';
 import {
   SERIES,
   columnsFromRows,
@@ -37,7 +37,7 @@ const STORAGE = {
 } as const;
 
 const DEFAULT_ADDRESS = 'localhost';
-const DEFAULT_PATH = '/AdvantageKit/NetworkInputs/Tuning/ShotProfile/Scoring';
+const DEFAULT_PATH = '/Tuning/ShotProfile/Scoring';
 
 const el = {
   address: byId<HTMLInputElement>('address'),
@@ -483,7 +483,7 @@ for (const input of [el.address, el.path]) {
 
 async function openSession(): Promise<void> {
   const address = el.address.value.trim() || DEFAULT_ADDRESS;
-  const path = el.path.value.trim() || DEFAULT_PATH;
+  const path = profileName(el.path.value.trim() || DEFAULT_PATH);
 
   el.address.value = address;
   el.path.value = path;

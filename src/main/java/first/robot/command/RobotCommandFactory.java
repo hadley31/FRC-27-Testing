@@ -11,10 +11,11 @@ import org.littletonrobotics.junction.Logger;
 import org.wpilib.command3.Command;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.tunable.Tunable;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
 
-import first.lib.tuning.LoggedTunableMeasure;
+import first.lib.tuning.TrackedTunables;
 import first.lib.util.GeometryUtil;
 import first.robot.Robot;
 import first.robot.util.FieldConstants;
@@ -42,8 +43,8 @@ public class RobotCommandFactory {
   private static final Angle kChassisAimTolerance = Degrees.of(2.0);
 
   /** How fast the rollers pull fuel in, and in reverse how fast they spit it back out. */
-  private static final LoggedTunableMeasure<AngularVelocity> kIntakeRollerSpeed = LoggedTunableMeasure
-      .of("/Tuning/Intake/RollerSpeed", RPM.of(1000));
+  private static final Tunable<AngularVelocity> kIntakeRollerSpeed =
+      TrackedTunables.addMeasure("Tuning/Intake/RollerSpeed", RPM.of(1000));
 
   /**
    * How slowly the chassis must be turning before its aim is believed.

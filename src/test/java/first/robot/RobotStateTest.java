@@ -21,7 +21,7 @@ import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 
 import first.lib.mechanism.Gains;
-import first.lib.tuning.LoggedTunables;
+import first.lib.tuning.TrackedTunables;
 import first.lib.mechanism.angle.AngleMechanismIO;
 import first.lib.mechanism.angle.AngleMechanismInputsAutoLogged;
 import first.lib.mechanism.angularvelocity.AngularVelocityMechanismIO;
@@ -170,7 +170,7 @@ class RobotStateTest {
     // Every test builds a fresh Turret, Hood and Flywheel, and each one claims preference keys named
     // after itself. Without this the second test to run would throw on a duplicate key -- which is
     // the point of that check, since on a real robot a mechanism is constructed exactly once.
-    LoggedTunables.reset();
+    TrackedTunables.reset();
   }
 
   private RobotState newState() {

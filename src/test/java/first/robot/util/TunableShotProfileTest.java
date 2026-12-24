@@ -9,21 +9,18 @@ import static org.wpilib.units.Units.Feet;
 import static org.wpilib.units.Units.RPM;
 import static org.wpilib.units.Units.Seconds;
 
-import java.nio.file.Files;
-
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.wpilib.networktables.MultiSubscriber;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.units.measure.Time;
+
+import first.lib.tuning.TunableServer;
 
 /**
  * Exercises live tuning end to end over a real NetworkTables server, since the failure modes worth
  * testing are all about what arrives from a dashboard mid-edit.
- *
- * <p>{@code periodic} is called by hand here. On the robot AdvantageKit calls it at the top of every
- * cycle, before any user code, which is what guarantees a command cannot run against a table mid-swap.
  */
 class TunableShotProfileTest {
   private static final Time kLatency = Seconds.of(0.03);
@@ -36,27 +33,26 @@ class TunableShotProfileTest {
       row(10.0, 1.0, 5.0, 3000.0),
       row(20.0, 2.0, 15.0, 4000.0));
 
-  private static MultiSubscriber s_subAll;
+  private static TunableServer s_server;
 
   @BeforeAll
-  static void startServer() throws Exception {
-    var inst = NetworkTableInstance.getDefault();
-    inst.startServer(Files.createTempFile("nt-tunable-shot-profile-test", ".json").toString(),
-        "", "", 0);
-    // RobotBase does the same: a local subscriber is what propagates published values back out to the
-    // getters, including anything restored from persistent storage.
-    s_subAll = new MultiSubscriber(inst, new String[] {""});
+  static void startServer() {
+    s_server = new TunableServer();
   }
 
   @AfterAll
   static void stopServer() {
-    s_subAll.close();
-    NetworkTableInstance.getDefault().stopServer();
+    s_server.close();
   }
 
-  /** A fresh tunable profile on its own path, so tests cannot see each other's topics. */
+  @BeforeEach
+  void startFresh() {
+    s_server.wipe();
+  }
+
+  /** A fresh tunable profile under its own name, so tests cannot see each other's topics. */
   private static TunableShotProfile tunable(String name) {
-    return TunableShotProfile.of("/TunableShotProfileTest/" + name, kLatency, kDefaultTable);
+    return TunableShotProfile.of("TunableShotProfileTest/" + name, kLatency, kDefaultTable);
   }
 
   private static void publish(String name, ShotProfileTable table) {
@@ -66,14 +62,13 @@ class TunableShotProfileTest {
 
   private static void publish(
       String name, double[] distances, double[] flight, double[] hood, double[] flywheel) {
-    var inst = NetworkTableInstance.getDefault();
-    String path = "/TunableShotProfileTest/" + name;
+    String path = "/Tunables/TunableShotProfileTest/" + name;
 
-    inst.getDoubleArrayTopic(path + "/DistancesFeet").publish().set(distances);
-    inst.getDoubleArrayTopic(path + "/TimeOfFlightSeconds").publish().set(flight);
-    inst.getDoubleArrayTopic(path + "/HoodAngleDegrees").publish().set(hood);
-    inst.getDoubleArrayTopic(path + "/FlywheelRpm").publish().set(flywheel);
-    inst.flush();
+    s_server.send(path + "/DistancesFeet", distances);
+    s_server.send(path + "/TimeOfFlightSeconds", flight);
+    s_server.send(path + "/HoodAngleDegrees", hood);
+    s_server.send(path + "/FlywheelRpm", flywheel);
+    s_server.update();
   }
 
   private static double flywheelAt(TunableShotProfile profile, double feet) {
@@ -95,7 +90,6 @@ class TunableShotProfileTest {
     var tunable = tunable("Edited");
 
     publish("Edited", kEditedTable);
-    tunable.periodic();
 
     assertEquals(kEditedTable, tunable.table());
     assertEquals(3500.0, flywheelAt(tunable, 15.0), 1e-9);
@@ -111,7 +105,6 @@ class TunableShotProfileTest {
     var heldFlywheelCurve = held.flywheelVelocity();
 
     publish("HeldProfile", kEditedTable);
-    tunable.periodic();
 
     assertSame(held, tunable.profile(), "editing the curves must not replace the profile object");
     assertEquals(3500.0, heldFlywheelCurve.get(Feet.of(15)).in(RPM), 1e-9);
@@ -122,7 +115,6 @@ class TunableShotProfileTest {
     var tunable = tunable("Latency");
 
     publish("Latency", kEditedTable);
-    tunable.periodic();
 
     assertEquals(0.03, tunable.profile().actuationLatency().in(Seconds), 1e-12,
         "editing the range table must not disturb the mechanism lag");
@@ -135,14 +127,12 @@ class TunableShotProfileTest {
     var tunable = tunable("TornWrite");
 
     publish("TornWrite", kEditedTable);
-    tunable.periodic();
 
     publish("TornWrite",
         new double[] {10.0, 15.0, 20.0},
         new double[] {1.0, 2.0},
         new double[] {5.0, 15.0},
         new double[] {3000.0, 4000.0});
-    tunable.periodic();
 
     assertEquals(kEditedTable, tunable.table(), "the last good table must stay in effect");
     assertEquals(3500.0, flywheelAt(tunable, 15.0), 1e-9);
@@ -157,7 +147,6 @@ class TunableShotProfileTest {
         new double[] {1.0, 2.0},
         new double[] {5.0, 15.0},
         new double[] {3000.0, 4000.0});
-    tunable.periodic();
 
     assertEquals(kDefaultTable, tunable.table());
     assertEquals(1500.0, flywheelAt(tunable, 15.0), 1e-9);
@@ -174,28 +163,21 @@ class TunableShotProfileTest {
         row(20.0, 2.0, 15.0, 2000.0));
 
     publish("Resized", withExtraRange);
-    tunable.periodic();
     assertEquals(1900.0, flywheelAt(tunable, 15.0), 1e-9);
 
     publish("Resized", kDefaultTable);
-    tunable.periodic();
     assertEquals(1500.0, flywheelAt(tunable, 15.0), 1e-9,
         "removing a range must put the curve back on the straight line");
   }
-
-
 
   @Test
   void resetToDefaultDiscardsAnEdit() {
     var tunable = tunable("Reset");
 
     publish("Reset", kEditedTable);
-    tunable.periodic();
     assertFalse(tunable.isDefault());
 
     tunable.resetToDefault();
-    NetworkTableInstance.getDefault().flush();
-    tunable.periodic();
 
     assertTrue(tunable.isDefault());
     assertEquals(kDefaultTable, tunable.table());
@@ -203,34 +185,29 @@ class TunableShotProfileTest {
   }
 
   @Test
-  void aPersistentProfileFlagsEveryColumnSoTheServerSavesThem() throws Exception {
-    // A tuning session has to survive the reboots between matches; a column that is not flagged comes
-    // back as the committed default while the others come back tuned, which is the worst outcome.
-    TunableShotProfile.persistent(
-        "/TunableShotProfileTest/Persisted", kLatency, kDefaultTable);
-    NetworkTableInstance.getDefault().flush();
+  void aPersistentTableIsInEffectStraightAfterAReboot() {
+    // All four columns have to come back together: one that did not would return as the committed
+    // default beside three tuned ones, which is the worst outcome.
+    persistent();
+    publish("Persisted", kEditedTable);
 
+    s_server.reboot();
+    var tunable = persistent();
+
+    assertEquals(kEditedTable, tunable.table());
+    assertEquals(3500.0, flywheelAt(tunable, 15.0), 1e-9);
     for (String column : new String[] {
         "DistancesFeet", "TimeOfFlightSeconds", "HoodAngleDegrees", "FlywheelRpm"}) {
       assertTrue(
           NetworkTableInstance.getDefault()
-              .getDoubleArrayTopic("/TunableShotProfileTest/Persisted/" + column)
+              .getTopic("/Tunables/TunableShotProfileTest/Persisted/" + column)
               .isPersistent(),
           column + " must be flagged, or nothing survives a reboot");
     }
   }
 
-  @Test
-  void theColumnsArePublishedWhereTheDashboardLooksForThem() {
-    tunable("Layout");
-    NetworkTableInstance.getDefault().flush();
-
-    var inst = NetworkTableInstance.getDefault();
-
-    assertTrue(inst.getDoubleArrayTopic("/TunableShotProfileTest/Layout/DistancesFeet").exists());
-    assertTrue(
-        inst.getDoubleArrayTopic("/TunableShotProfileTest/Layout/TimeOfFlightSeconds").exists());
-    assertTrue(inst.getDoubleArrayTopic("/TunableShotProfileTest/Layout/HoodAngleDegrees").exists());
-    assertTrue(inst.getDoubleArrayTopic("/TunableShotProfileTest/Layout/FlywheelRpm").exists());
+  private static TunableShotProfile persistent() {
+    return TunableShotProfile.persistent(
+        "TunableShotProfileTest/Persisted", kLatency, kDefaultTable);
   }
 }

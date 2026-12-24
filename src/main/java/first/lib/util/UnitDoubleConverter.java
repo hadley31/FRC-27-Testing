@@ -20,7 +20,7 @@ import org.wpilib.units.measure.Time;
  * and {@code angle.in(Degrees)} hands back a double. But the typed {@code of} is a covariant override
  * on each unit class, while {@link Unit#of} itself is declared as returning {@code Measure<?>}. So the
  * moment the unit is behind a type variable -- which is exactly the situation of anything generic over
- * a measure, like {@link InterpolatingMeasureTreeMap} or {@code TuningState} -- a {@code Unit} alone
+ * a measure, like {@link InterpolatingMeasureTreeMap} or {@code G3Mechanism} -- a {@code Unit} alone
  * cannot produce a correctly typed measure. Carrying the two method references alongside the unit does,
  * because they are bound where the unit's real type is still known: at the constants below.
  *
@@ -31,9 +31,10 @@ import org.wpilib.units.measure.Time;
  * -- as a {@code DoubleFunction} here and an {@code in(...)} call there -- makes a mismatch a thing you
  * have to notice in review; passing one of these makes it unrepresentable.
  *
- * <p>Pick the unit that suits the job: a stored table uses whatever is convenient internally, while a
- * dashboard-facing value uses what a person wants to read, which is why the catalog offers both
- * {@link #RADIANS} and {@link #DEGREES} rather than one blessed angle unit.
+ * <p>Pick the unit that suits the job: a table used only in code takes whatever is convenient
+ * internally, while numbers a person reads or types, like the shot profile's columns, take the unit that
+ * person thinks in. That is why the catalog offers both {@link #RADIANS} and {@link #DEGREES} rather than
+ * one blessed angle unit. Tunable measures need no choice here: WPILib publishes those in the base unit.
  *
  * @param <M> the measure this unit measures
  */

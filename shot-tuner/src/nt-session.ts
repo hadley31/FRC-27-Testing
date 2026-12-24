@@ -30,10 +30,26 @@ export interface SessionCallbacks {
 }
 
 /**
- * AdvantageKit publishes `Logger.recordOutput` under this prefix, so the robot's read-only diagnostics
- * live one level deeper than the editable columns even though the robot code uses one path for both.
+ * The robot uses one name for the whole profile, and NetworkTables shows it in two places: WPILib
+ * publishes tunables, the editable columns, under the first prefix, and AdvantageKit publishes
+ * `Logger.recordOutput`, the read-only diagnostics, under the second.
  */
+const TUNABLES_PREFIX = '/Tunables';
 const OUTPUT_PREFIX = '/AdvantageKit/RealOutputs';
+
+/** Prefixes that may be on a path somebody pasted, or on one this page saved before the robot moved to `/Tunables`. */
+const KNOWN_PREFIXES = [TUNABLES_PREFIX, OUTPUT_PREFIX, '/AdvantageKit/NetworkInputs'];
+
+/**
+ * The profile's name as the robot code has it, whichever full path to it was typed: one leading slash, no
+ * trailing one, and none of the prefixes NetworkTables adds.
+ */
+export function profileName(path: string): string {
+  const absolute = `/${path.trim().replace(/^\/+|\/+$/g, '')}`;
+  const prefix = KNOWN_PREFIXES.find((known) => absolute.startsWith(`${known}/`));
+
+  return prefix === undefined ? absolute : absolute.slice(prefix.length);
+}
 
 const COLUMN_TOPICS = [DISTANCE_TOPIC, ...SERIES.map((s) => s.topic)] as const;
 
@@ -69,16 +85,16 @@ export class NtSession {
   }
 
   /**
-   * Points the session at a robot and a profile path.
+   * Points the session at a robot and a profile, by the name {@link profileName} returns.
    *
    * `ntcore-ts-client` keeps one instance per URI, so switching address reuses the same client and
    * changes its target rather than leaving a second socket behind.
    */
   async open(address: string, path: string): Promise<void> {
-    const normalizedPath = path.replace(/\/+$/, '');
-    const sameTarget = this.nt !== null && this.path === normalizedPath;
+    const name = profileName(path);
+    const sameTarget = this.nt !== null && this.path === name;
 
-    this.path = normalizedPath;
+    this.path = name;
 
     if (this.nt === null) {
       this.nt = NetworkTables.getInstanceByURI(address);
@@ -101,7 +117,10 @@ export class NtSession {
     for (const column of COLUMN_TOPICS) {
       // Subscribed and published on the same topic: the robot owns the value, this dashboard edits it.
       // Publishing up front rather than on the first edit means a write never waits on a round trip.
-      const topic = nt.createTopic<number[]>(`${this.path}/${column}`, NetworkTablesTypeInfos.kDoubleArray);
+      const topic = nt.createTopic<number[]>(
+        `${TUNABLES_PREFIX}${this.path}/${column}`,
+        NetworkTablesTypeInfos.kDoubleArray,
+      );
 
       // Publish BEFORE subscribing, and keep it that way. `ntcore-ts-client` decides a topic is its own
       // publisher by comparing the announced pubuid with its own, and an announce for a topic we merely

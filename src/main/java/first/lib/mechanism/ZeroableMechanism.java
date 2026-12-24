@@ -2,11 +2,11 @@ package first.lib.mechanism;
 
 import org.littletonrobotics.junction.inputs.LoggableInputs;
 import org.wpilib.command3.Command;
+import org.wpilib.tunable.Tunable;
 import org.wpilib.tunable.Tunables;
 import org.wpilib.units.Measure;
 
-import first.lib.tuning.LoggedTunableMeasure;
-import first.lib.tuning.LoggedTunables;
+import first.lib.tuning.TrackedTunables;
 import first.lib.tuning.TunableCommand;
 import first.lib.util.UnitDoubleConverter;
 
@@ -21,7 +21,7 @@ import first.lib.util.UnitDoubleConverter;
  *
  * <p>The constructor puts that on the dashboard twice over: as a button at
  * {@code Tuning/Zero/<mechanism name>}, and as the offset itself at
- * {@code /Tuning/<mechanism name>/ZeroOffset (<unit>)}, which a person can read and type into -- a
+ * {@code Tuning/<mechanism name>/ZeroOffset}, which a person can read and type into -- a
  * number off yesterday's log goes back in without a code deploy. A typed offset reaches the IO at
  * the next restart rather than straight away, because the hand-off happens here; the button is the
  * path that takes effect immediately.
@@ -39,18 +39,17 @@ public abstract class ZeroableMechanism<T extends ZeroableMechanismIO<I, U>, I e
    * The stored zero offset.
    *
    * <p>Persistent, so a zero found at 4pm is still there after the next code deploy -- that is the
-   * whole point. Logged as an AdvantageKit input for the same reason: a robot running a stored
-   * offset is by definition running a number its source does not contain, so a replay has to take
-   * the offset from the log rather than from today's code. It is also why every zeroed mechanism
-   * shows up in {@link LoggedTunables}' driver-station alert, which is that alert doing its job.
+   * whole point. It is also why every zeroed mechanism shows up in {@link TrackedTunables}'
+   * driver-station alert, which is that alert doing its job: a robot running a stored offset is by
+   * definition running a number its source does not contain.
    */
-  private final LoggedTunableMeasure<U> m_zeroOffset;
+  private final Tunable<U> m_zeroOffset;
 
   protected ZeroableMechanism(T io, I inputs, UnitDoubleConverter<U> measureType) {
     super(io, inputs, measureType);
 
-    m_zeroOffset = LoggedTunableMeasure.persistent(
-        LoggedTunables.kRoot + "/" + getName() + "/ZeroOffset", measureType, measureType.of(0.0));
+    m_zeroOffset = TrackedTunables.addPersistentMeasure(
+        "Tuning/%s/ZeroOffset".formatted(getName()), measureType.of(0.0));
 
     // The point of storing the offset at all: one found yesterday has to reach the IO at boot, and
     // nothing else would take it there.
@@ -62,7 +61,7 @@ public abstract class ZeroableMechanism<T extends ZeroableMechanismIO<I, U>, I e
   }
 
   /** This mechanism's stored zero offset, which survives a reboot. */
-  public final LoggedTunableMeasure<U> getZeroOffset() {
+  public final Tunable<U> getZeroOffset() {
     return m_zeroOffset;
   }
 
