@@ -6,7 +6,6 @@ import java.util.function.Supplier;
 import org.littletonrobotics.junction.LogTable;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.inputs.LoggableInputs;
-import org.littletonrobotics.junction.networktables.LoggedNetworkInput;
 import org.wpilib.networktables.DoubleArrayEntry;
 import org.wpilib.networktables.NetworkTableInstance;
 
@@ -14,10 +13,8 @@ import org.wpilib.networktables.NetworkTableInstance;
  * A variable-length array of numbers a dashboard can edit, that replays faithfully from a log, and
  * that can optionally survive a robot reboot.
  *
- * <p>AdvantageKit ships {@code LoggedNetworkNumber}, {@code LoggedNetworkBoolean} and {@code
- * LoggedNetworkString} but no array type, so this fills the gap the same way they do: the value is
- * logged as an <em>input</em>, which is what makes a log replay against the table the robot actually
- * used rather than against whatever the code's default happened to be. {@link LoggedTunable} spells
+ * <p>The value is logged as an <em>input</em>, which is what makes a log replay against the table the
+ * robot actually used rather than against whatever the code's default happened to be. {@link LoggedTunable} spells
  * out that argument, and it matters more here — a shot table read as its default during replay produces
  * plausible-looking but wrong solutions rather than an obvious failure.
  *
@@ -50,7 +47,7 @@ public final class TunableDoubleArray extends LoggedNetworkInput implements Supp
   private TunableDoubleArray(
       String path, double[] competitionDefault, boolean persistent, boolean register) {
     if (!path.startsWith("/")) {
-      // AdvantageKit uses this key verbatim as the NT topic name, so a missing leading slash yields
+      // This key is used verbatim as the NT topic name, so a missing leading slash yields
       // a malformed path that dashboards will not nest and that setPersistent cannot be matched to.
       throw new IllegalArgumentException("Tunable path must be absolute, got: " + path);
     }
@@ -71,7 +68,7 @@ public final class TunableDoubleArray extends LoggedNetworkInput implements Supp
     }
 
     if (register) {
-      Logger.registerDashboardInput(this);
+      register(this);
     }
   }
 
@@ -102,7 +99,7 @@ public final class TunableDoubleArray extends LoggedNetworkInput implements Supp
 
   /**
    * An array that belongs to a larger tunable, whose owner calls {@link #periodic} instead of
-   * AdvantageKit.
+   * {@link LoggedNetworkInput#refreshAll()}.
    *
    * <p>For arrays that only make sense together — the columns of a table, say — where the owner has to
    * see a consistent set. Registering each column separately would work, but it leaves the owner
@@ -127,7 +124,7 @@ public final class TunableDoubleArray extends LoggedNetworkInput implements Supp
   /**
    * Publishes a new value, of any length.
    *
-   * <p>AdvantageKit refreshes inputs once per loop before user code, so {@link #get} keeps returning
+   * <p>Inputs refresh once per loop, before the scheduler runs, so {@link #get} keeps returning
    * the old value until the next cycle.
    */
   public void set(double[] value) {
@@ -149,8 +146,9 @@ public final class TunableDoubleArray extends LoggedNetworkInput implements Supp
   /**
    * Reads the dashboard, or the log during replay.
    *
-   * <p>Called once per cycle before user code: by AdvantageKit for an array from {@link #of} or
-   * {@link #persistent}, or by the owner for one from {@link #owned}.
+   * <p>Called once per cycle before the scheduler runs: by {@link LoggedNetworkInput#refreshAll()}
+   * for an array from {@link #of} or {@link #persistent}, or by the owner for one from
+   * {@link #owned}.
    */
   @Override
   public void periodic() {

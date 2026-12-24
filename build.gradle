@@ -1,7 +1,7 @@
 plugins {
     id "java"
     id "application"
-    id "org.wpilib.GradleRIO" version "2027.0.0-alpha-7"
+    id "org.wpilib.GradleRIO" version "2027.1-1.0-beta"
     id "com.peterabeles.gversion" version "1.10"
 }
 
@@ -12,11 +12,11 @@ java {
 
 def ROBOT_MAIN_CLASS = "first.Main"
 
-// Define my targets (SystemCore) and artifacts (deployable files)
+// Define my targets (Systemcore) and artifacts (deployable files)
 // This is added by GradleRIO's backing project DeployUtils.
 deploy {
     targets {
-        systemcore(getTargetTypeClass('SystemCore')) {
+        systemcore(getTargetTypeClass('Systemcore')) {
             // Team number is loaded either from the .wpilib/wpilib_preferences.json
             // or from command line. If not found an exception will be thrown.
             // You can use getTeamOrDefault(team) instead of getTeamNumber if you
@@ -65,7 +65,7 @@ dependencies {
     implementation "com.google.code.gson:gson:2.13.1"
 
     def akitJson = new groovy.json.JsonSlurper().parseText(new File(projectDir.getAbsolutePath() + "/vendordeps/AdvantageKit.json").text)
-    annotationProcessor "org.littletonrobotics.akit:akit-autolog:$akitJson.version"
+    annotationProcessor "org.littletonrobotics.akit:akit-processor:$akitJson.version"
 
     systemcoreDebug wpi.java.deps.wpilibJniDebug(wpi.platforms.systemcore)
     systemcoreDebug wpi.java.vendor.jniDebug(wpi.platforms.systemcore)
@@ -120,6 +120,14 @@ jar {
 // Configure string concat to always inline compile
 tasks.withType(JavaCompile) {
     options.compilerArgs.add '-XDstringConcat=inline'
+}
+
+// PhotonVision has no release for WPILib 2027 beta yet. Until its vendordep is installed again, leave
+// out the code that needs it; adding vendordeps/photonlib*.json brings it all back. The factory is
+// also swapped out in Robot.createVisionFactory, which has to be changed back by hand.
+if (fileTree('vendordeps').matching { include 'photonlib*.json' }.isEmpty()) {
+    sourceSets.main.java.exclude '**/vision/apriltag/photonvision/**'
+    sourceSets.test.java.exclude '**/PhotonAprilTagVisionSimTest.java', '**/AprilTagSingleTagSolveTest.java'
 }
 
 // Generate BuildConstants.java (git hash, branch, build date) before every compile.

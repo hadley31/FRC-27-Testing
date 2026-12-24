@@ -6,7 +6,6 @@ import java.util.function.Supplier;
 import org.littletonrobotics.junction.LogTable;
 import org.littletonrobotics.junction.Logger;
 import org.littletonrobotics.junction.inputs.LoggableInputs;
-import org.littletonrobotics.junction.networktables.LoggedNetworkInput;
 
 /**
  * A tuned value that survives a reboot, replays faithfully from a log, and says so when it no longer
@@ -22,7 +21,7 @@ import org.littletonrobotics.junction.networktables.LoggedNetworkInput;
  *       values are never persistent, which is what made tuning with them a matter of scribbling
  *       numbers on paper. See the note on which to reach for, below.
  *   <li><b>Cached.</b> {@link #get()} is a field read. The value is refreshed once per loop in
- *       {@link #periodic()}, before user code, so everything that reads it within one cycle sees
+ *       {@link #periodic()}, before the scheduler runs, so everything it runs in one cycle sees
  *       the same number -- and reading it in a hot loop costs nothing.
  *   <li><b>Logged as an input.</b> This extends {@link LoggedNetworkInput}, so AdvantageKit records
  *       the value as an <em>input</em> and a replay runs the number the robot really ran rather than
@@ -103,7 +102,8 @@ public abstract sealed class LoggedTunable<T> extends LoggedNetworkInput
    * @param codec how this value type reaches NetworkTables and the log; built by the subclass's
    *     factory, so it is complete before this constructor runs
    * @param persistent whether the robot saves this value across a reboot
-   * @param register whether AdvantageKit drives {@link #periodic()}, or an owner does
+   * @param register whether {@link LoggedNetworkInput#refreshAll()} drives {@link #periodic()}, or
+   *     an owner does
    */
   LoggedTunable(
       String path,
@@ -117,9 +117,8 @@ public abstract sealed class LoggedTunable<T> extends LoggedNetworkInput
     }
 
     m_path = path;
-    // Mirrors the NT tree, which is what AdvantageKit's own dashboard inputs do: every
-    // LoggedNetworkInput writes into one shared "NetworkInputs" subtable, so a leading slash there
-    // would produce an empty-named level.
+    // Mirrors the NT tree: every LoggedNetworkInput writes into one shared "NetworkInputs"
+    // subtable, so a leading slash there would produce an empty-named level.
     m_logKey = removeSlash(path);
     m_codeDefault = Objects.requireNonNull(codeDefault, "codeDefault");
     m_persistent = persistent;
@@ -130,12 +129,12 @@ public abstract sealed class LoggedTunable<T> extends LoggedNetworkInput
     // keeps get() meaningful for anything that reads before then.
     m_value = codec.read(codeDefault);
 
-    // Before registering with AdvantageKit, so a duplicate path throws before AK holds a reference
-    // to an object that is about to be discarded.
+    // Before registering for refreshes, so a duplicate path throws before anything holds a
+    // reference to an object that is about to be discarded.
     LoggedTunables.register(this);
 
     if (register) {
-      Logger.registerDashboardInput(this);
+      register(this);
     }
   }
 
@@ -148,7 +147,7 @@ public abstract sealed class LoggedTunable<T> extends LoggedNetworkInput
   /**
    * Publishes a new value, which the robot will also keep across a reboot.
    *
-   * <p>Inputs refresh once per loop before user code, so {@link #get()} keeps returning the old
+   * <p>Inputs refresh once per loop, before the scheduler runs, so {@link #get()} keeps returning the old
    * value until the next cycle.
    *
    * @param value the value to publish
@@ -198,9 +197,9 @@ public abstract sealed class LoggedTunable<T> extends LoggedNetworkInput
    *
    * <p>A consumer that starts after a change misses it, so apply the value once on entry as well --
    * see {@code G3Mechanism.tuningCommand}. There is deliberately no {@code onChange} callback: it
-   * would fire from inside AdvantageKit's input pass, before user code and regardless of what is
-   * scheduled, which for the one real consumer means a blocking retrying CAN config write inside
-   * the window AdvantageKit measures as {@code Logger/DashboardInputsMS}.
+   * would fire from inside the input refresh, before the scheduler and regardless of what is
+   * scheduled, which for the one real consumer means a blocking retrying CAN config write at the
+   * top of every loop that saw an edit.
    */
   public final boolean changedThisLoop() {
     return m_changedThisLoop;
@@ -209,8 +208,8 @@ public abstract sealed class LoggedTunable<T> extends LoggedNetworkInput
   /**
    * Reads NetworkTables, or the log during replay.
    *
-   * <p>Called once per cycle before user code: by AdvantageKit for a value from an {@code of}
-   * factory, or by the owner for one from an {@code owned} factory.
+   * <p>Called once per cycle before the scheduler runs: by {@link LoggedNetworkInput#refreshAll()}
+   * for a value from an {@code of} factory, or by the owner for one from an {@code owned} factory.
    */
   @Override
   public final void periodic() {

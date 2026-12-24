@@ -24,7 +24,7 @@ import org.wpilib.units.measure.Distance;
  * <p>Two of these are worse than invisible, because they can come out nearly right by coincidence.
  * Multiplying by the reduction instead of dividing, and then passing newton-metres into a field that
  * wants amps, overshoots and undershoots by factors whose product is {@code G^2 * Kt} -- which for a
- * 6.75:1 module on a Kraken X60 lands at 0.89, a ten percent error that reads as good tuning. So
+ * 6.75:1 module on a Kraken X60 lands at 0.90, a ten percent error that reads as good tuning. So
  * these tests assert the <em>direction</em> of each conversion and not only the final number.
  */
 class DriveForceFeedforwardTest {
@@ -37,18 +37,18 @@ class DriveForceFeedforwardTest {
 
   /**
    * The whole chain against numbers worked out by hand: 100 N on a 2.167 in wheel is 5.5042 Nm at
-   * the wheel, 0.74748 Nm at the motor through a 7.3636:1 reduction, and 38.531 A at the Kraken's Kt
-   * of 0.0193996 Nm/A.
+   * the wheel, 0.74748 Nm at the motor through a 7.3636:1 reduction, and 38.013 A at the Kraken's Kt
+   * of 0.0196639 Nm/A.
    */
   @Test
   void aKnownForceBecomesTheCurrentThatProducesIt() {
-    assertEquals(38.5308, kFeedforward.forMotorCurrent(Newtons.of(100.0)).in(Amps), 1.0e-3);
+    assertEquals(38.0128, kFeedforward.forMotorCurrent(Newtons.of(100.0)).in(Amps), 1.0e-3);
   }
 
-  /** The same chain plus {@code I * R}, at the Kraken's winding resistance of 0.0248447 ohms. */
+  /** The same chain plus {@code I * R}, at the Kraken's winding resistance of 0.0252048 ohms. */
   @Test
   void aKnownForceBecomesTheVoltageThatProducesIt() {
-    assertEquals(0.957287, kFeedforward.forMotorVoltage(Newtons.of(100.0)).in(Volts), 1.0e-5);
+    assertEquals(0.958105, kFeedforward.forMotorVoltage(Newtons.of(100.0)).in(Volts), 1.0e-5);
   }
 
   /**
@@ -100,8 +100,8 @@ class DriveForceFeedforwardTest {
    */
   @Test
   void aNegativeForceBecomesANegativeCommand() {
-    assertEquals(-38.5308, kFeedforward.forMotorCurrent(Newtons.of(-100.0)).in(Amps), 1.0e-3);
-    assertEquals(-0.957287, kFeedforward.forMotorVoltage(Newtons.of(-100.0)).in(Volts), 1.0e-5);
+    assertEquals(-38.0128, kFeedforward.forMotorCurrent(Newtons.of(-100.0)).in(Amps), 1.0e-3);
+    assertEquals(-0.958105, kFeedforward.forMotorVoltage(Newtons.of(-100.0)).in(Volts), 1.0e-5);
   }
 
   /** No force wanted, nothing fed forward -- the case every teleop loop takes. */

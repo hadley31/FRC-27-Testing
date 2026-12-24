@@ -34,7 +34,7 @@ import org.wpilib.util.Alert;
  */
 public final class LoggedTunableEnum<E extends Enum<E>> extends LoggedTunable<E> {
   /**
-   * A tuned choice that AdvantageKit refreshes once per loop.
+   * A tuned choice that is refreshed once per loop.
    *
    * @param path absolute NT path, e.g. {@code "/Tuning/Shot/Mode"}
    * @param codeDefault the constant a robot with no dashboard should use

@@ -5,8 +5,6 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.SequencedMap;
 
-import org.littletonrobotics.junction.networktables.LoggedNetworkChooser;
-
 /**
  * One drop-down on the dashboard, as whoever is driving sees it: a list of things to pick from and
  * whichever one is picked.
@@ -44,11 +42,11 @@ public interface ChooserSlot<V> {
   V getSelected();
 
   /**
-   * A slot backed by an AdvantageKit chooser, which is what puts it on the dashboard and puts the
+   * A slot backed by a {@link LoggedNetworkChooser}, which is what puts it on the dashboard and puts the
    * pick in the log, so a replay reproduces what really ran.
    *
-   * <p>One per key per robot program. AdvantageKit has no way to unregister a dashboard input and
-   * its chooser has no close, so building a second one for a key would leave two publishers on the
+   * <p>One per key per robot program. There is no way to unregister a dashboard input and the
+   * chooser has no close, so building a second one for a key would leave two publishers on the
    * same topics and two inputs in the log. The slots therefore outlive whatever asked for them,
    * which is what an opmode-owned chooser needs anyway: the framework rebuilds it every time the
    * opmode is selected.

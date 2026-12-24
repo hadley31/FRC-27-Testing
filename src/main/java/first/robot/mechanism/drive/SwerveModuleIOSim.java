@@ -66,11 +66,11 @@ public class SwerveModuleIOSim implements SwerveModuleIO {
         Meters.of(constants.WheelRadius), constants.DriveMotorGearRatio, kDriveGearbox);
 
     m_driveSim = new DCMotorSim(
-        Models.singleJointedArmFromPhysicalConstants(
+        Models.angularPositionFromPhysicalConstants(
             kDriveGearbox, constants.DriveInertia, constants.DriveMotorGearRatio),
         kDriveGearbox);
     m_steerSim = new DCMotorSim(
-        Models.singleJointedArmFromPhysicalConstants(
+        Models.angularPositionFromPhysicalConstants(
             kSteerGearbox, constants.SteerInertia, constants.SteerMotorGearRatio),
         kSteerGearbox);
 
@@ -101,7 +101,7 @@ public class SwerveModuleIOSim implements SwerveModuleIO {
     inputs.drivePosition = Meters.of(m_driveSim.getAngularPosition() * m_metersPerWheelRadian);
     inputs.driveVelocity = MetersPerSecond.of(m_driveSim.getAngularVelocity() * m_metersPerWheelRadian);
     inputs.driveAppliedVoltage = Volts.of(m_driveAppliedVolts);
-    inputs.driveCurrent = Amps.of(Math.abs(m_driveSim.getCurrentDraw()));
+    inputs.driveCurrent = Amps.of(Math.abs(m_driveSim.getMotorCurrent()));
 
     inputs.steerConnected = true;
     inputs.steerEncoderConnected = true;
@@ -109,7 +109,7 @@ public class SwerveModuleIOSim implements SwerveModuleIO {
     inputs.steerAbsolutePosition = inputs.steerPosition;
     inputs.steerVelocity = RadiansPerSecond.of(m_steerSim.getAngularVelocity());
     inputs.steerAppliedVoltage = Volts.of(m_steerAppliedVolts);
-    inputs.steerCurrent = Amps.of(Math.abs(m_steerSim.getCurrentDraw()));
+    inputs.steerCurrent = Amps.of(Math.abs(m_steerSim.getMotorCurrent()));
 
     inputs.odometryTimestampSeconds = new double[] { Timer.getTimestamp() };
     inputs.odometryPositions = new SwerveModulePosition[] {

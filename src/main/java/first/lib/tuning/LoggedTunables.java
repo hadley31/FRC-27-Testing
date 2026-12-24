@@ -89,8 +89,8 @@ public final class LoggedTunables {
    *
    * <p>This is deliberately separate from each value's {@code periodic()}. Aggregating needs every
    * value already refreshed, and {@code periodic()} ordering across registered inputs is
-   * registration order, which is invisible in the code. AdvantageKit runs the whole input pass
-   * before {@code robotPeriodic()} runs the scheduler, so a value read here was refreshed this same
+   * registration order, which is invisible in the code. {@code Robot} runs the whole input pass
+   * ({@link LoggedNetworkInput#refreshAll()}) before it runs the scheduler, so a value read here was refreshed this same
    * cycle.
    */
   public static void refresh() {

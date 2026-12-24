@@ -1,9 +1,12 @@
 package first.lib.command3;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.ConcurrentModificationException;
+
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.wpilib.command3.Command;
@@ -12,6 +15,7 @@ import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.Trigger;
 import org.wpilib.driverstation.internal.DriverStationBackend;
 import org.wpilib.hardware.hal.HAL;
+import org.wpilib.simulation.DriverStationSim;
 
 /**
  * Covers the difference between the two ways a command can start another one on a condition, which
@@ -22,9 +26,9 @@ import org.wpilib.hardware.hal.HAL;
  * That loop is polled outside command execution, so the bound command is queued rather than started,
  * and the binding's scope records the enclosing command as its parent. Lose the enclosing command in
  * the window between the queue and the promotion -- one mechanism conflict is enough -- and the
- * queued command is promoted with a parent that is already gone. The scheduler only looks for
- * orphans among running commands, so nothing cancels it, and it goes on holding its mechanism until
- * the trigger next polls.
+ * scheduler has to cancel a command it is part way through promoting. In WPILib 2027.1-1 that throws
+ * out of {@code Scheduler.run()}, which on a robot takes the whole program down. (The alphas promoted
+ * the command with a parent that was already gone, leaving it holding its mechanism.)
  *
  * <p>A forked command is started from inside the body, as a direct child, and is cancelled with its
  * parent. That is the property these tests hold onto.
@@ -33,6 +37,21 @@ class CommandParentingTest {
   @BeforeAll
   static void initializeHal() {
     assertTrue(HAL.initialize(), "HAL failed to initialize");
+
+    // Since the 2027 beta, a command that requires a mechanism is refused while the robot is
+    // disabled, so there would be nothing here to observe.
+    setEnabled(true);
+  }
+
+  @AfterAll
+  static void disable() {
+    setEnabled(false);
+  }
+
+  private static void setEnabled(boolean enabled) {
+    DriverStationSim.setDsAttached(enabled);
+    DriverStationSim.setEnabled(enabled);
+    DriverStationSim.notifyNewData();
     DriverStationBackend.refreshData();
   }
 
@@ -79,7 +98,7 @@ class CommandParentingTest {
   }
 
   @Test
-  void aTriggerBoundInsideACommandCanLeaveItsChildBehind() {
+  void aTriggerBoundInsideACommandCanCrashTheScheduler() {
     // The pattern this test exists to warn about, pinned down so the reason for forking does not
     // have to be taken on faith. If a WPILib release makes this pass differently, the fork is still
     // correct; this is the failure it avoids.
@@ -106,14 +125,10 @@ class CommandParentingTest {
     // interloper takes the chassis out from under the shot before the queue is promoted.
     interlope[0] = true;
     ready[0] = true;
-    scheduler.run();
 
-    assertFalse(scheduler.isRunning(shot));
-    assertTrue(scheduler.isRunning(feed), "the feed outlived the command it was bound inside");
-
-    // The orphan: still holding the feeder, still pointing at a parent that is no longer running.
-    // Every later schedule that conflicts with it walks that broken chain.
-    assertSame(shot, scheduler.getParentOf(feed));
-    assertFalse(scheduler.isRunning(scheduler.getParentOf(feed)));
+    // A WPILib bug rather than a rule: promoteScheduledCommands() iterates the queue, evicting the
+    // shot cancels its children, and cancelling the feed removes it from the queue being iterated.
+    // Expect this to stop throwing, and the feed to go with the shot, once that is fixed.
+    assertThrows(ConcurrentModificationException.class, scheduler::run);
   }
 }

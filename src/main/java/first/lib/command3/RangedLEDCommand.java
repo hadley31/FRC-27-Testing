@@ -86,6 +86,11 @@ public final class RangedLEDCommand implements Command {
   }
 
   @Override
+  public void onExit() {
+    m_delegate.onExit();
+  }
+
+  @Override
   public boolean conflictsWith(Command other) {
     if (other instanceof RangedLEDCommand ranged
         && !Collections.disjoint(requirements(), ranged.requirements())) {
@@ -101,7 +106,7 @@ public final class RangedLEDCommand implements Command {
   /**
    * A {@link NeedsNameBuilderStage} that wraps the eventual {@link Command} in a {@link
    * RangedLEDCommand} once it's named, so range-overlap conflict checking survives the rest of the
-   * builder chain (priority, cancellation hook, end condition).
+   * builder chain (priority, cancellation and exit hooks, end condition).
    */
   private static final class BuilderStage implements NeedsNameBuilderStage {
     private final NeedsNameBuilderStage m_delegate;
@@ -119,6 +124,11 @@ public final class RangedLEDCommand implements Command {
     @Override
     public NeedsNameBuilderStage whenCanceled(Runnable onCancel) {
       return new BuilderStage(m_delegate.whenCanceled(onCancel), m_start, m_end, m_overlay);
+    }
+
+    @Override
+    public NeedsNameBuilderStage whenExited(Runnable onExit) {
+      return new BuilderStage(m_delegate.whenExited(onExit), m_start, m_end, m_overlay);
     }
 
     @Override

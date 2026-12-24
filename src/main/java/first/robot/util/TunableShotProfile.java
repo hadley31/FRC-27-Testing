@@ -1,9 +1,9 @@
 package first.robot.util;
 
 import org.littletonrobotics.junction.Logger;
-import org.littletonrobotics.junction.networktables.LoggedNetworkInput;
 import org.wpilib.units.measure.Time;
 
+import first.lib.tuning.LoggedNetworkInput;
 import first.lib.tuning.TunableDoubleArray;
 
 /**
@@ -23,7 +23,7 @@ import first.lib.tuning.TunableDoubleArray;
  *
  * <h2>When the rebuild happens</h2>
  *
- * <p>In the dashboard-input refresh AdvantageKit runs at the top of every cycle, before any user code.
+ * <p>In the input refresh {@code Robot} runs at the top of every cycle, before the scheduler.
  * That timing is deliberate: no command can run against a table mid-rebuild, and every command in a
  * cycle sees the same table. The four columns are refreshed from here rather than registering
  * themselves, so a consistent snapshot does not depend on registration order.
@@ -86,7 +86,7 @@ public final class TunableShotProfile extends LoggedNetworkInput {
     m_flywheelVelocity = TunableDoubleArray.owned(
         path + "/FlywheelRpm", competitionDefault.flywheelColumn(), persistent);
 
-    Logger.registerDashboardInput(this);
+    register(this);
   }
 
   /**
