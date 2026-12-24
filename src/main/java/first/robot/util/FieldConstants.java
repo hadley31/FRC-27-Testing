@@ -2,6 +2,8 @@ package first.robot.util;
 
 import static org.wpilib.units.Units.Meters;
 
+import org.wpilib.driverstation.Alliance;
+import org.wpilib.driverstation.MatchState;
 import org.wpilib.fields.Field;
 import org.wpilib.fields.Fields;
 import org.wpilib.math.geometry.Pose2d;
@@ -31,6 +33,19 @@ public final class FieldConstants {
 
   public static Translation2d getHubPosition2d() {
     return getHubPosition3d().toTranslation2d();
+  }
+
+  /**
+   * The heading that points straight away from this alliance's own drivers.
+   *
+   * <p>Field coordinates are measured from the blue corner for both alliances, and the two sets of
+   * drivers face each other across the field, so what is forward to a red driver is backward in field
+   * coordinates. Blue until the driver station says otherwise, like everything else that has to pick.
+   */
+  public static Rotation2d getAllianceForward() {
+    return MatchState.getAlliance().orElse(Alliance.BLUE) == Alliance.RED
+        ? Rotation2d.PI
+        : Rotation2d.ZERO;
   }
 
   /**

@@ -23,4 +23,12 @@ public interface DriverControls {
    * missing to one side.
    */
   Trigger toggleFixedTurretMode();
+
+  /**
+   * Tells the robot it is facing straight away from the driver. See {@code RobotState#resetHeading}.
+   *
+   * <p>For when pushing forward stops meaning forward: after turning on without running an auto, or
+   * once the gyro has drifted.
+   */
+  Trigger resetHeading();
 }

@@ -183,6 +183,18 @@ public class RobotState {
     m_vision.resetRobotPose(pose);
   }
 
+  /**
+   * Takes the robot to be facing straight away from its own drivers, leaving its position alone.
+   *
+   * <p>A gyro only knows how far it has turned since boot, so without an auto or a camera to say
+   * where the robot is, its heading is a guess: that it was set down facing away from the blue
+   * drivers. This is how a driver corrects that guess, by pointing the robot the way they are looking
+   * and saying so.
+   */
+  public void resetHeading() {
+    resetPose(new Pose2d(getRobotPose().getTranslation(), FieldConstants.getAllianceForward()));
+  }
+
   /** The robot pose projected forward by {@code seconds} of its current motion. */
   public Pose2d getExpRobotPose(double seconds) {
     return getRobotPose().plus(getRobotRelativeSpeeds().toTwist2d(seconds).exp());

@@ -94,6 +94,7 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
       // match, not something to keep a thumb on. Auto-aim reads it every cycle, so it takes effect
       // whether or not the robot is currently shooting.
       m_driverControls.toggleFixedTurretMode().onTrue(toggleFixedTurretMode());
+      m_driverControls.resetHeading().onTrue(resetHeading());
 
       coroutine.await(m_stateMachine);
     }).named("Competition Teleop");
@@ -103,6 +104,11 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
     return Command.noRequirements(
         coroutine -> m_robot.state.setFixedTurretMode(!m_robot.state.isFixedTurretModeEnabled()))
         .named("Toggle Fixed Turret Mode");
+  }
+
+  private Command resetHeading() {
+    return Command.noRequirements(coroutine -> m_robot.state.resetHeading())
+        .named("Reset Heading");
   }
 
   private StateMachine buildStateMachine() {

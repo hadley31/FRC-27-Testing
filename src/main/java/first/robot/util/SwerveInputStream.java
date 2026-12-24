@@ -111,10 +111,11 @@ public class SwerveInputStream {
   /**
    * The driver's translation with the given rotation rate, turned into the robot's own frame.
    *
-   * <p>The sticks are field-relative -- pushing away from the driver station drives away from it
+   * <p>The sticks are driver-relative -- pushing away from the driver station drives away from it
    * whichever way the robot happens to be facing -- and {@code Drive.drive} takes robot-relative
-   * velocities, so the robot's heading is rotated out here. The rotation rate is the same number in
-   * either frame and passes through untouched.
+   * velocities. What has to be rotated out is therefore the robot's heading as the driver sees it,
+   * which is not its heading on the field: a red driver looks down the field the other way. The
+   * rotation rate is the same number in every one of these frames and passes through untouched.
    *
    * @param robotPose passed in rather than fetched, so the translation is rotated by the same
    *                  heading the rotation rate was computed from rather than one read a moment later
@@ -123,7 +124,7 @@ public class SwerveInputStream {
     return new ChassisVelocities(
         getForwardVelocitySupplier().get(),
         getLeftVelocitySupplier().get(),
-        omega).toRobotRelative(robotPose.getRotation());
+        omega).toRobotRelative(robotPose.getRotation().minus(FieldConstants.getAllianceForward()));
   }
 
   private Supplier<LinearVelocity> getForwardVelocitySupplier() {

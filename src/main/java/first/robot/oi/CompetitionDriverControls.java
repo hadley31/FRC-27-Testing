@@ -48,4 +48,9 @@ public class CompetitionDriverControls implements DriverControls {
   public Trigger toggleFixedTurretMode() {
     return m_controller.view();
   }
+
+  @Override
+  public Trigger resetHeading() {
+    return m_controller.menu();
+  }
 }

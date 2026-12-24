@@ -14,11 +14,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.driverstation.internal.DriverStationBackend;
 import org.wpilib.fields.Fields;
+import org.wpilib.hardware.hal.AllianceStationID;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
+import org.wpilib.simulation.DriverStationSim;
 
 import first.lib.mechanism.Gains;
 import first.lib.tuning.TrackedTunables;
@@ -334,5 +336,29 @@ class RobotStateTest {
 
     assertEquals(List.of(pose), visionSim.teleports(),
         "the simulated field should have been told about the teleport, exactly once");
+  }
+
+  @Test
+  void resettingTheHeadingFacesTheRobotAwayFromItsOwnDrivers() {
+    var state = newState();
+    state.resetPose(new Pose2d(5.0, 4.0, Rotation2d.fromDegrees(70)));
+
+    try {
+      setAlliance(AllianceStationID.RED_1);
+      state.resetHeading();
+      assertEquals(new Pose2d(5.0, 4.0, Rotation2d.PI), state.getRobotPose());
+
+      setAlliance(AllianceStationID.BLUE_1);
+      state.resetHeading();
+      assertEquals(new Pose2d(5.0, 4.0, Rotation2d.ZERO), state.getRobotPose());
+    } finally {
+      setAlliance(AllianceStationID.UNKNOWN);
+    }
+  }
+
+  private static void setAlliance(AllianceStationID station) {
+    DriverStationSim.setAllianceStationId(station);
+    DriverStationSim.notifyNewData();
+    DriverStationBackend.refreshData();
   }
 }
