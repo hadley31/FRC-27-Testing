@@ -3,10 +3,10 @@ import { describe, expect, test } from 'bun:test';
 import { profileName } from './nt-session';
 
 describe('profileName', () => {
-  const NAME = '/Tuning/ShotProfile/Scoring';
+  const NAME = '/ShotProfile/Scoring';
 
   test('takes the name as the robot code writes it', () => {
-    expect(profileName('Tuning/ShotProfile/Scoring')).toBe(NAME);
+    expect(profileName('ShotProfile/Scoring')).toBe(NAME);
     expect(profileName(NAME)).toBe(NAME);
     expect(profileName(`${NAME}/`)).toBe(NAME);
   });
@@ -16,8 +16,9 @@ describe('profileName', () => {
     expect(profileName(`/AdvantageKit/RealOutputs${NAME}`)).toBe(NAME);
   });
 
-  test('still understands the default this page used to save', () => {
-    expect(profileName(`/AdvantageKit/NetworkInputs${NAME}`)).toBe(NAME);
+  test('still understands the defaults this page used to save', () => {
+    expect(profileName(`/AdvantageKit/NetworkInputs/Tuning${NAME}`)).toBe(NAME);
+    expect(profileName(`/Tuning${NAME}`)).toBe(NAME);
   });
 
   test('leaves a name that only resembles a prefix alone', () => {

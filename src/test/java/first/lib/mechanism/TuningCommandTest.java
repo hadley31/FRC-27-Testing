@@ -1,6 +1,7 @@
 package first.lib.mechanism;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Radians;
@@ -110,7 +111,7 @@ class TuningCommandTest {
   @Test
   void savedGainsReachTheMotorWithoutTheTuningCommand() {
     new Arm(Gains.kZero);
-    m_server.edit("/Tunables/Tuning/Arm/kP", 4.0);
+    m_server.edit("/Tunables/Arm/kP", 4.0);
 
     m_server.reboot();
     var arm = new Arm(Gains.kZero);
@@ -140,7 +141,7 @@ class TuningCommandTest {
     Command tuning = arm.tuningCommand();
 
     // Edited before the command starts, which is the usual order: type a gain, press the button.
-    m_server.edit("/Tunables/Tuning/Arm/kP", 2.0);
+    m_server.edit("/Tunables/Arm/kP", 2.0);
 
     scheduler.schedule(tuning);
     for (int loop = 0; loop < 5; loop++) {
@@ -148,8 +149,8 @@ class TuningCommandTest {
     }
     assertEquals(List.of(withKP(2)), written);
 
-    m_server.edit("/Tunables/Tuning/Arm/kP", 3.0);
-    m_server.edit("/Tunables/Tuning/Arm/Setpoint", Degrees.of(45).in(Radians));
+    m_server.edit("/Tunables/Arm/kP", 3.0);
+    m_server.edit("/Tunables/Arm/Setpoint", Degrees.of(45).in(Radians));
     for (int loop = 0; loop < 5; loop++) {
       scheduler.run();
     }
@@ -162,5 +163,27 @@ class TuningCommandTest {
     scheduler.schedule(tuning);
     scheduler.run();
     assertEquals(List.of(withKP(2), withKP(3), withKP(3)), written);
+  }
+
+  @Test
+  void theDashboardButtonStartsAndStopsTuning() {
+    var arm = new Arm(Gains.kZero);
+    var scheduler = Scheduler.getDefault();
+    String button = "/Tunables/Commands/Arm/Tune";
+    m_server.edit("/Tunables/Arm/Setpoint", Degrees.of(45).in(Radians));
+    assertFalse(m_server.isPressed(button));
+
+    // Twice, because a button that only works once is no use for tuning.
+    for (int press = 0; press < 2; press++) {
+      m_server.press(button, true);
+      scheduler.run();
+      assertTrue(m_server.isPressed(button));
+      assertEquals(45.0, arm.getIO().m_target.in(Degrees), 1e-9);
+
+      m_server.press(button, false);
+      scheduler.run();
+      assertFalse(m_server.isPressed(button));
+      arm.setTarget(Degrees.of(0));
+    }
   }
 }

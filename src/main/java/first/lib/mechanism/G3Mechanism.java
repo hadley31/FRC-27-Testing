@@ -11,7 +11,6 @@ import org.wpilib.command3.Trigger;
 import org.wpilib.tunable.Tunables;
 import org.wpilib.units.Measure;
 
-import first.lib.tuning.TunableCommand;
 import first.lib.tuning.TuningState;
 import first.lib.util.UnitDoubleConverter;
 
@@ -70,13 +69,18 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
 
     getRegisteredScheduler().addPeriodic(this::update);
 
-    // Published at Tuning/Commands/<mechanism name>, so every mechanism's button sits together in
-    // one place, under the same word as the setpoint and gains the button exists to exercise. It
-    // replaces the commands v2 SmartDashboard.putData a command could once be handed to directly;
-    // see TunableCommand for why the binding has to be written out in v3.
-    Tunables.publish(
-        "Tuning/Commands/%s".formatted(getName()),
-        new TunableCommand(tuningCommand(), getRegisteredScheduler()));
+    publishCommand("Tune", tuningCommand());
+  }
+
+  /**
+   * Puts a command on the dashboard as a button, at {@code Commands/<mechanism name>/<name>}, so that
+   * everything a mechanism can be told to do from there sits in one folder.
+   *
+   * @param name what the button does, without the mechanism's name, such as {@code Tune}
+   * @param command the command to schedule when the button is pressed, and cancel when it is released
+   */
+  protected final void publishCommand(String name, Command command) {
+    Tunables.publish("Commands/%s/%s".formatted(getName(), name), command);
   }
 
   @Override

@@ -57,7 +57,7 @@ public class RobotCommandFactory {
 
   /** How fast the rollers pull fuel in, and in reverse how fast they spit it back out. */
   private static final Tunable<AngularVelocity> kIntakeRollerSpeed =
-      TrackedTunables.addMeasure("Tuning/Intake/RollerSpeed", RPM.of(1000));
+      TrackedTunables.addMeasure("Intake/RollerSpeed", RPM.of(1000));
 
   /**
    * How slowly the chassis must be turning before its aim is believed.

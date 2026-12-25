@@ -109,6 +109,22 @@ public final class TunableServer implements AutoCloseable {
     }
   }
 
+  /** Presses or releases a command's button the way a dashboard does, and runs a loop. */
+  public void press(String commandPath, boolean running) {
+    try (var publisher = m_inst.getBooleanTopic(commandPath + "/running").publish()) {
+      publisher.set(running);
+      update();
+    }
+  }
+
+  /** Whether a command's button shows as pressed on a dashboard. */
+  public boolean isPressed(String commandPath) {
+    update();
+    try (var subscriber = m_inst.getBooleanTopic(commandPath + "/running").subscribe(false)) {
+      return subscriber.get();
+    }
+  }
+
   /** Edits an array the way a dashboard does, without running a loop. */
   public void send(String path, double[] value) {
     try (var publisher = m_inst.getDoubleArrayTopic(path).publish()) {

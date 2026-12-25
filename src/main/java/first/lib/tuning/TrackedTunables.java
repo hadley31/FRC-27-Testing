@@ -108,7 +108,7 @@ public final class TrackedTunables {
   /**
    * A switch that resets to its default every boot.
    *
-   * @param name the name to publish under, e.g. {@code "Tuning/Turret/AutoAim"}
+   * @param name the name to publish under, e.g. {@code "Turret/AutoAim"}
    * @param codeDefault the competition behaviour
    */
   public static TunableBoolean addBoolean(String name, boolean codeDefault) {

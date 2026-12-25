@@ -59,7 +59,7 @@ public final class Tuning {
    * output, and export the result into {@link ShotProfile} rather than leaving it on the robot.
    */
   public static final TunableShotProfile kScoringShotProfile = TunableShotProfile.persistent(
-      "Tuning/ShotProfile/Scoring",
+      "ShotProfile/Scoring",
       ShotProfile.kScoringActuationLatency,
       ShotProfile.kScoringTable);
 
@@ -69,7 +69,7 @@ public final class Tuning {
    * moving but land while stationary.
    */
   public static final TunableBoolean kVelocityCompensation = TrackedTunables
-      .addBoolean("Tuning/Shot/VelocityCompensation", true);
+      .addBoolean("Shot/VelocityCompensation", true);
 
   // MARK: - Turret
 
@@ -81,7 +81,7 @@ public final class Tuning {
    * position when idle. Either way an explicit command, such as auto-aim, takes the turret and the
    * toggle has no say until that command ends.
    */
-  public static final TunableBoolean kAutoAim = TrackedTunables.addBoolean("Tuning/Turret/AutoAim", false);
+  public static final TunableBoolean kAutoAim = TrackedTunables.addBoolean("Turret/AutoAim", false);
 
   /**
    * Whether the turret parks at a fixed angle and the <em>chassis</em> does the aiming instead.
@@ -95,7 +95,7 @@ public final class Tuning {
    * the falling one. Expect a longer time-to-shot while it is set, since a loaded chassis turns a
    * good deal slower than a turret.
    */
-  public static final TunableBoolean kFixedTurretMode = TrackedTunables.addBoolean("Tuning/Turret/FixedTurretMode",
+  public static final TunableBoolean kFixedTurretMode = TrackedTunables.addBoolean("Turret/FixedTurretMode",
       false);
 
   /**
@@ -119,7 +119,7 @@ public final class Tuning {
    * since that keeps the multi-tag ones.
    */
   public static final TunableBoolean kEnableVisionObservations = TrackedTunables
-      .addBoolean("Tuning/Vision/EnableVisionObservations", true);
+      .addBoolean("Vision/EnableVisionObservations", true);
 
   /**
    * Whether one-tag solves correct the pose estimate at all, or only multi-tag ones do.
@@ -132,14 +132,14 @@ public final class Tuning {
    * one-tag solve has no second tag to contradict it.
    */
   public static final TunableBoolean kSingleTagEstimation = TrackedTunables
-      .addBoolean("Tuning/Vision/SingleTagEstimation", true);
+      .addBoolean("Vision/SingleTagEstimation", true);
 
   // MARK: - Odometry
 
   /** Whether the pose estimate is clamped to keep the robot footprint inside the field walls. */
-  public static final TunableBoolean kWallClamp = TrackedTunables.addBoolean("Tuning/Odometry/WallClamp", true);
+  public static final TunableBoolean kWallClamp = TrackedTunables.addBoolean("Odometry/WallClamp", true);
 
   /** Whether wheel travel is scaled down while the robot is tilted, e.g. crossing a ramp. */
   public static final TunableBoolean kOdometryTiltCompensation = TrackedTunables
-      .addBoolean("Tuning/Odometry/TiltCompensation", false);
+      .addBoolean("Odometry/TiltCompensation", false);
 }

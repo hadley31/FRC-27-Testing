@@ -91,7 +91,7 @@ are left alone.
 ## Topics
 
 Editable. These are WPILib tunables, so they sit under `/Tunables` plus the profile path (default
-`/Tuning/ShotProfile/Scoring`):
+`/ShotProfile/Scoring`):
 
 ```
 DistancesFeet          double[]   shared range axis, strictly increasing

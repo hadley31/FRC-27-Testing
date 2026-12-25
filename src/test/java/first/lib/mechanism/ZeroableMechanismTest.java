@@ -1,6 +1,7 @@
 package first.lib.mechanism;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Radians;
@@ -9,6 +10,9 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.wpilib.command3.Scheduler;
+import org.wpilib.driverstation.RobotState;
+import org.wpilib.hardware.hal.HAL;
 import org.wpilib.networktables.NetworkTableInstance;
 import org.wpilib.units.measure.Angle;
 
@@ -103,7 +107,7 @@ class ZeroableMechanismTest {
   }
 
   private static String offsetTopic(String name) {
-    return "/Tunables/Tuning/" + name + "/ZeroOffset";
+    return "/Tunables/" + name + "/ZeroOffset";
   }
 
   @Test
@@ -198,12 +202,26 @@ class ZeroableMechanismTest {
     s_server.update();
 
     var inst = NetworkTableInstance.getDefault();
-    String path = "/Tunables/" + ZeroableMechanism.kZeroCommandRoot + "/Arm";
+    String path = "/Tunables/Commands/Arm/Zero";
 
-    // The "Command" type string is what makes a dashboard draw a button rather than a checkbox;
-    // TunableCommandTest covers the rest of that shape.
+    // The "Command" type string is what makes a dashboard draw a button rather than a checkbox.
     assertEquals("Command", inst.getStringTopic(path + "/.type").subscribe("").get());
     assertEquals("Zero Arm", inst.getStringTopic(path + "/name").subscribe("").get());
+  }
+
+  @Test
+  void theZeroButtonWorksWhileTheRobotIsDisabled() {
+    assertTrue(HAL.initialize(), "HAL failed to initialize");
+    assertTrue(RobotState.isDisabled(), "this test needs a disabled robot");
+    var arm = new Arm();
+    arm.getIO().m_raw = Degrees.of(30);
+    String button = "/Tunables/Commands/Arm/Zero";
+
+    s_server.press(button, true);
+    Scheduler.getDefault().run();
+
+    assertEquals(30.0, arm.getZeroOffset().get().in(Degrees), 1e-9);
+    assertFalse(s_server.isPressed(button), "the button should release itself once zeroed");
   }
 
   @Test

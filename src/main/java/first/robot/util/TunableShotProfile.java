@@ -110,7 +110,7 @@ public final class TunableShotProfile {
   /**
    * A profile whose table resets to the committed one every boot.
    *
-   * @param name the name to publish under, e.g. {@code "Tuning/ShotProfile/Scoring"}
+   * @param name the name to publish under, e.g. {@code "ShotProfile/Scoring"}
    * @param actuationLatency the actuation latency, which is not tunable here — it describes mechanism
    *     lag rather than the range table, and nothing about it is easier to find by dragging a chart
    * @param competitionDefault the committed table

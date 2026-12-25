@@ -37,7 +37,7 @@ const STORAGE = {
 } as const;
 
 const DEFAULT_ADDRESS = 'localhost';
-const DEFAULT_PATH = '/Tuning/ShotProfile/Scoring';
+const DEFAULT_PATH = '/ShotProfile/Scoring';
 
 const el = {
   address: byId<HTMLInputElement>('address'),

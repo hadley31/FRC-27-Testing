@@ -10,8 +10,8 @@ import first.lib.mechanism.Gains;
  * A tunable setpoint and its gains, shared by every mechanism's tuning command.
  *
  * <p>All of them persist -- see {@link TrackedTunables} -- so a tuning session survives a reboot.
- * They are named after the mechanism, so a {@code Turret} gets {@code Tuning/Turret/Setpoint}
- * alongside {@code Tuning/Turret/kP}.
+ * They are named after the mechanism, so a {@code Turret} gets {@code Turret/Setpoint}
+ * alongside {@code Turret/kP}.
  *
  * <p>There is nothing to refresh. AdvantageKit applies every edit that has arrived in one pass
  * before the loop starts, so the setpoint and all seven gains always come from the same moment.
@@ -34,16 +34,15 @@ public class TuningState<U extends Measure<?>> {
    * @param codeGains the gains until others have been saved
    */
   public TuningState(String mechanismName, U initialSetpoint, Gains codeGains) {
-    String prefix = "Tuning/" + mechanismName;
 
-    m_setpoint = TrackedTunables.addPersistentMeasure(prefix + "/Setpoint", initialSetpoint);
-    m_kS = TrackedTunables.addPersistentDouble(prefix + "/kS", codeGains.kS());
-    m_kV = TrackedTunables.addPersistentDouble(prefix + "/kV", codeGains.kV());
-    m_kA = TrackedTunables.addPersistentDouble(prefix + "/kA", codeGains.kA());
-    m_kG = TrackedTunables.addPersistentDouble(prefix + "/kG", codeGains.kG());
-    m_kP = TrackedTunables.addPersistentDouble(prefix + "/kP", codeGains.kP());
-    m_kI = TrackedTunables.addPersistentDouble(prefix + "/kI", codeGains.kI());
-    m_kD = TrackedTunables.addPersistentDouble(prefix + "/kD", codeGains.kD());
+    m_setpoint = TrackedTunables.addPersistentMeasure(mechanismName + "/Setpoint", initialSetpoint);
+    m_kS = TrackedTunables.addPersistentDouble(mechanismName + "/kS", codeGains.kS());
+    m_kV = TrackedTunables.addPersistentDouble(mechanismName + "/kV", codeGains.kV());
+    m_kA = TrackedTunables.addPersistentDouble(mechanismName + "/kA", codeGains.kA());
+    m_kG = TrackedTunables.addPersistentDouble(mechanismName + "/kG", codeGains.kG());
+    m_kP = TrackedTunables.addPersistentDouble(mechanismName + "/kP", codeGains.kP());
+    m_kI = TrackedTunables.addPersistentDouble(mechanismName + "/kI", codeGains.kI());
+    m_kD = TrackedTunables.addPersistentDouble(mechanismName + "/kD", codeGains.kD());
   }
 
   /** The current setpoint. */

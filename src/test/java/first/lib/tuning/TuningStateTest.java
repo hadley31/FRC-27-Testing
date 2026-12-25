@@ -51,7 +51,7 @@ class TuningStateTest {
 
     String[] names = {"kS", "kV", "kA", "kG", "kP", "kI", "kD"};
     for (int i = 0; i < names.length; i++) {
-      s_server.edit("/Tunables/Tuning/Gains/" + names[i], i + 1);
+      s_server.edit("/Tunables/Gains/" + names[i], i + 1);
     }
 
     assertEquals(new Gains(1, 2, 3, 4, 5, 6, 7), state.gains());
@@ -78,8 +78,8 @@ class TuningStateTest {
   @Test
   void aTuningSessionSurvivesAReboot() {
     new TuningState<>("Persisted", Degrees.of(0), Gains.kZero);
-    s_server.edit("/Tunables/Tuning/Persisted/kP", 4.25);
-    s_server.edit("/Tunables/Tuning/Persisted/Setpoint", Degrees.of(30).in(Radians));
+    s_server.edit("/Tunables/Persisted/kP", 4.25);
+    s_server.edit("/Tunables/Persisted/Setpoint", Degrees.of(30).in(Radians));
 
     s_server.reboot();
     var state = new TuningState<>("Persisted", Degrees.of(0), Gains.kZero);

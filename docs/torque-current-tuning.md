@@ -187,8 +187,8 @@ clear of the mechanism, and have someone ready to disable. Raise the limit once 
 
 ### In this repo
 
-- Each mechanism's setpoint and gains are tunables under `Tuning/<Mechanism>/`, such as
-  `Tuning/Turret/kP`. Run `Tuning/Commands/<Mechanism>` to drive to the setpoint and apply gain edits
+- Each mechanism's setpoint and gains are tunables under `/Tunables/<Mechanism>/`, such as
+  `/Tunables/Turret/kP`. Run `/Tunables/Commands/<Mechanism>/Tune` to drive to the setpoint and apply gain edits
   live.
 - **Setpoints are in radians or rad/s, but gains are per rotation.** A setpoint of 0.1 rotations is
   0.628.

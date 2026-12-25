@@ -10,7 +10,7 @@
  */
 import { NetworkTables, NetworkTablesTypeInfos } from 'ntcore-ts-client';
 
-const PROFILE = '/Tuning/ShotProfile/Scoring';
+const PROFILE = '/ShotProfile/Scoring';
 const PATH = '/Tunables' + PROFILE;
 const OUT = '/AdvantageKit/RealOutputs' + PROFILE;
 const COLUMNS = ['DistancesFeet', 'TimeOfFlightSeconds', 'HoodAngleDegrees', 'FlywheelRpm'];

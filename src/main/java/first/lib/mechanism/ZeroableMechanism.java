@@ -3,11 +3,9 @@ package first.lib.mechanism;
 import org.littletonrobotics.junction.inputs.LoggableInputs;
 import org.wpilib.command3.Command;
 import org.wpilib.tunable.Tunable;
-import org.wpilib.tunable.Tunables;
 import org.wpilib.units.Measure;
 
 import first.lib.tuning.TrackedTunables;
-import first.lib.tuning.TunableCommand;
 import first.lib.util.UnitDoubleConverter;
 
 /**
@@ -20,8 +18,8 @@ import first.lib.util.UnitDoubleConverter;
  * and the offset that makes it so is saved and handed to the IO.
  *
  * <p>The constructor puts that on the dashboard twice over: as a button at
- * {@code Tuning/Zero/<mechanism name>}, and as the offset itself at
- * {@code Tuning/<mechanism name>/ZeroOffset}, which a person can read and type into -- a
+ * {@code Commands/<mechanism name>/Zero}, and as the offset itself at
+ * {@code <mechanism name>/ZeroOffset}, which a person can read and type into -- a
  * number off yesterday's log goes back in without a code deploy. A typed offset reaches the IO at
  * the next restart rather than straight away, because the hand-off happens here; the button is the
  * path that takes effect immediately.
@@ -32,9 +30,6 @@ import first.lib.util.UnitDoubleConverter;
  */
 public abstract class ZeroableMechanism<T extends ZeroableMechanismIO<I, U>, I extends LoggableInputs, U extends Measure<?>>
     extends G3Mechanism<T, I, U> {
-  /** Where every mechanism's zero button is published, so they sit together in one folder. */
-  public static final String kZeroCommandRoot = "Tuning/Zero";
-
   /**
    * The stored zero offset.
    *
@@ -49,15 +44,13 @@ public abstract class ZeroableMechanism<T extends ZeroableMechanismIO<I, U>, I e
     super(io, inputs, measureType);
 
     m_zeroOffset = TrackedTunables.addPersistentMeasure(
-        "Tuning/%s/ZeroOffset".formatted(getName()), measureType.of(0.0));
+        "%s/ZeroOffset".formatted(getName()), measureType.of(0.0));
 
     // The point of storing the offset at all: one found yesterday has to reach the IO at boot, and
     // nothing else would take it there.
     io.setZeroOffset(m_zeroOffset.get());
 
-    Tunables.publish(
-        "%s/%s".formatted(kZeroCommandRoot, getName()),
-        new TunableCommand(zeroCommand(), getRegisteredScheduler()));
+    publishCommand("Zero", zeroCommand());
   }
 
   /** This mechanism's stored zero offset, which survives a reboot. */

@@ -40,15 +40,24 @@ const OUTPUT_PREFIX = '/AdvantageKit/RealOutputs';
 /** Prefixes that may be on a path somebody pasted, or on one this page saved before the robot moved to `/Tunables`. */
 const KNOWN_PREFIXES = [TUNABLES_PREFIX, OUTPUT_PREFIX, '/AdvantageKit/NetworkInputs'];
 
+/** What every name in the robot code used to start with, so that a path this page saved back then still works. */
+const OLD_ROOT = '/Tuning';
+
 /**
  * The profile's name as the robot code has it, whichever full path to it was typed: one leading slash, no
- * trailing one, and none of the prefixes NetworkTables adds.
+ * trailing one, and none of the prefixes NetworkTables adds or the robot code used to.
  */
 export function profileName(path: string): string {
   const absolute = `/${path.trim().replace(/^\/+|\/+$/g, '')}`;
-  const prefix = KNOWN_PREFIXES.find((known) => absolute.startsWith(`${known}/`));
+  const name = withoutPrefix(absolute, KNOWN_PREFIXES);
 
-  return prefix === undefined ? absolute : absolute.slice(prefix.length);
+  return withoutPrefix(name, [OLD_ROOT]);
+}
+
+function withoutPrefix(path: string, prefixes: readonly string[]): string {
+  const prefix = prefixes.find((known) => path.startsWith(`${known}/`));
+
+  return prefix === undefined ? path : path.slice(prefix.length);
 }
 
 const COLUMN_TOPICS = [DISTANCE_TOPIC, ...SERIES.map((s) => s.topic)] as const;
