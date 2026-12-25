@@ -310,5 +310,328 @@
     "type": "double",
     "value": 0,
     "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Preferences\/Intake\/RollerSpeed (Rotation per Minute)",
+    "type": "double",
+    "value": 1000,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Flywheel\/Setpoint (Rotation per Minute)",
+    "type": "double",
+    "value": 3,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Flywheel\/kS",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Flywheel\/kV",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Flywheel\/kA",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Flywheel\/kG",
+    "type": "double",
+    "value": 3,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Flywheel\/kP",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Flywheel\/kI",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Flywheel\/kD",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Turret\/Setpoint (Degree)",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Turret\/kS",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Turret\/kV",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Turret\/kA",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Turret\/kG",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Turret\/kP",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Turret\/kI",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Turret\/kD",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Hood\/Setpoint (Degree)",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Hood\/kS",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Hood\/kV",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Hood\/kA",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Hood\/kG",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Hood\/kP",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Hood\/kI",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Hood\/kD",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Feeder\/Setpoint (Rotation per Minute)",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Feeder\/kS",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Feeder\/kV",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Feeder\/kA",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Feeder\/kG",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Feeder\/kP",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Feeder\/kI",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/Feeder\/kD",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakePivot\/Setpoint (Degree)",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakePivot\/kS",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakePivot\/kV",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakePivot\/kA",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakePivot\/kG",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakePivot\/kP",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakePivot\/kI",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakePivot\/kD",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakeRollers\/Setpoint (Rotation per Minute)",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakeRollers\/kS",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakeRollers\/kV",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakeRollers\/kA",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakeRollers\/kG",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakeRollers\/kP",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakeRollers\/kI",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tuning\/IntakeRollers\/kD",
+    "type": "double",
+    "value": 0,
+    "properties": {"persistent": true}
+  },
+  {
+    "name": "\/Tunables\/Flywheel\/Setpoint",
+    "type": "double",
+    "value": 100,
+    "properties": {
+  "mutable": true,
+  "persistent": true,
+  "unit": "rad\/s"
+}
+  },
+  {
+    "name": "\/Tunables\/Feeder\/Setpoint",
+    "type": "double",
+    "value": 100,
+    "properties": {
+  "mutable": true,
+  "persistent": true,
+  "unit": "rad\/s"
+}
+  },
+  {
+    "name": "\/Tunables\/Feeder\/kA",
+    "type": "double",
+    "value": 19,
+    "properties": {
+  "mutable": true,
+  "persistent": true
+}
   }
 ]
