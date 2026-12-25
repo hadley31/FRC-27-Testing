@@ -82,8 +82,7 @@ public final class TunableShotProfile {
     m_profile = competitionDefault.toProfile(actuationLatency);
 
     m_distances = column("DistancesFeet", competitionDefault.distanceColumn(), persistent);
-    m_timeOfFlight =
-        column("TimeOfFlightSeconds", competitionDefault.timeOfFlightColumn(), persistent);
+    m_timeOfFlight = column("TimeOfFlightSeconds", competitionDefault.timeOfFlightColumn(), persistent);
     m_hoodAngle = column("HoodAngleDegrees", competitionDefault.hoodAngleColumn(), persistent);
     m_flywheelVelocity = column("FlywheelRpm", competitionDefault.flywheelColumn(), persistent);
 
