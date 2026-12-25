@@ -193,6 +193,7 @@ public class CompetitionAutoMode extends PeriodicOpMode {
     return new AutoSegment(name, routine -> {
       AutoTrajectory path = routine.trajectory(trajectoryName);
       path.active().onTrue(m_commands.intakeFuel());
+      path.done().onTrue(m_commands.stowIntake());
 
       return AutoSegment.Run.driving(path, Command.noRequirements(coroutine -> {
         coroutine.await(path.cmd());
