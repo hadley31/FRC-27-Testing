@@ -1,5 +1,6 @@
 package first.robot.util;
 
+import org.littletonrobotics.junction.Logger;
 import org.wpilib.tunable.TunableBoolean;
 
 import first.lib.tuning.TrackedTunables;
@@ -17,7 +18,7 @@ import first.lib.tuning.TrackedTunables;
  *
  * <ul>
  *   <li><b>Robot-scoped classes</b> that already depend on this robot's configuration — {@code
- *       RobotState}, the command factories — may read these directly.
+ *       Robot}, the opmodes, the command factory — may read these directly.
  *   <li><b>Algorithms and filters</b> take the value injected instead, as a {@code BooleanSupplier}
  *       parameter or a field on a value object. {@code PoseEstimator} and {@code ShotCalculationUtil}
  *       work this way, which is what keeps them unit-testable without NetworkTables.
@@ -67,8 +68,8 @@ public final class Tuning {
    * Turning this off is the first thing to try when shots drift consistently to one side while
    * moving but land while stationary.
    */
-  public static final TunableBoolean kVelocityCompensation =
-      TrackedTunables.addBoolean("Tuning/Shot/VelocityCompensation", true);
+  public static final TunableBoolean kVelocityCompensation = TrackedTunables
+      .addBoolean("Tuning/Shot/VelocityCompensation", true);
 
   // MARK: - Turret
 
@@ -80,8 +81,7 @@ public final class Tuning {
    * position when idle. Either way an explicit command, such as auto-aim, takes the turret and the
    * toggle has no say until that command ends.
    */
-  public static final TunableBoolean kAutoAim =
-      TrackedTunables.addBoolean("Tuning/Turret/AutoAim", false);
+  public static final TunableBoolean kAutoAim = TrackedTunables.addBoolean("Tuning/Turret/AutoAim", false);
 
   /**
    * Whether the turret parks at a fixed angle and the <em>chassis</em> does the aiming instead.
@@ -95,8 +95,17 @@ public final class Tuning {
    * the falling one. Expect a longer time-to-shot while it is set, since a loaded chassis turns a
    * good deal slower than a turret.
    */
-  public static final TunableBoolean kFixedTurretMode =
-      TrackedTunables.addBoolean("Tuning/Turret/FixedTurretMode", false);
+  public static final TunableBoolean kFixedTurretMode = TrackedTunables.addBoolean("Tuning/Turret/FixedTurretMode",
+      false);
+
+  /**
+   * Logs the two aiming switches as outputs, which is how the dashboard tells what the robot took them
+   * to be from what was asked for. Call once per loop from {@code Robot}.
+   */
+  public static void logToggles() {
+    Logger.recordOutput("RobotState/Toggles/FixedTurretModeEnabled", kFixedTurretMode.get());
+    Logger.recordOutput("RobotState/Toggles/AutoAimEnabled", kAutoAim.get());
+  }
 
   // MARK: - Vision
 
@@ -109,8 +118,8 @@ public final class Tuning {
    * meantime. Prefer {@link #kSingleTagEstimation} once the log shows the culprit is one-tag frames,
    * since that keeps the multi-tag ones.
    */
-  public static final TunableBoolean kEnableVisionObservations =
-      TrackedTunables.addBoolean("Tuning/Vision/EnableVisionObservations", true);
+  public static final TunableBoolean kEnableVisionObservations = TrackedTunables
+      .addBoolean("Tuning/Vision/EnableVisionObservations", true);
 
   /**
    * Whether one-tag solves correct the pose estimate at all, or only multi-tag ones do.
@@ -122,16 +131,15 @@ public final class Tuning {
    * drifting calibration or a mounting transform measured wrong shows up there first, since a
    * one-tag solve has no second tag to contradict it.
    */
-  public static final TunableBoolean kSingleTagEstimation =
-      TrackedTunables.addBoolean("Tuning/Vision/SingleTagEstimation", true);
+  public static final TunableBoolean kSingleTagEstimation = TrackedTunables
+      .addBoolean("Tuning/Vision/SingleTagEstimation", true);
 
   // MARK: - Odometry
 
   /** Whether the pose estimate is clamped to keep the robot footprint inside the field walls. */
-  public static final TunableBoolean kWallClamp =
-      TrackedTunables.addBoolean("Tuning/Odometry/WallClamp", true);
+  public static final TunableBoolean kWallClamp = TrackedTunables.addBoolean("Tuning/Odometry/WallClamp", true);
 
   /** Whether wheel travel is scaled down while the robot is tilted, e.g. crossing a ramp. */
-  public static final TunableBoolean kOdometryTiltCompensation =
-      TrackedTunables.addBoolean("Tuning/Odometry/TiltCompensation", false);
+  public static final TunableBoolean kOdometryTiltCompensation = TrackedTunables
+      .addBoolean("Tuning/Odometry/TiltCompensation", false);
 }

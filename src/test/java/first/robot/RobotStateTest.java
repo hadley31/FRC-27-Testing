@@ -11,39 +11,31 @@ import static org.wpilib.units.Units.Seconds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
+import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.driverstation.internal.DriverStationBackend;
-import org.wpilib.fields.Fields;
 import org.wpilib.hardware.hal.AllianceStationID;
-import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
+import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.simulation.DriverStationSim;
+import org.wpilib.system.RobotController;
+import org.wpilib.units.measure.Time;
 
-import first.lib.mechanism.Gains;
-import first.lib.tuning.TrackedTunables;
-import first.lib.mechanism.angle.AngleMechanismIO;
-import first.lib.mechanism.angle.AngleMechanismInputsAutoLogged;
-import first.lib.mechanism.angularvelocity.AngularVelocityMechanismIO;
-import first.lib.mechanism.angularvelocity.AngularVelocityMechanismInputsAutoLogged;
-import first.robot.mechanism.drive.Drive;
-import first.robot.mechanism.drive.GyroIO;
-import first.robot.mechanism.drive.SwerveModuleIO;
-import first.robot.mechanism.drive.SwerveModuleIOInputsAutoLogged;
-import first.robot.mechanism.flywheel.Flywheel;
-import first.robot.mechanism.hood.Hood;
-import first.robot.mechanism.turret.Turret;
+import first.robot.mechanism.vision.apriltag.AprilTagPoseObservation;
 import first.robot.mechanism.vision.apriltag.AprilTagVision;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionSim;
 import first.robot.util.Constants.RobotGeometryConstants;
+import first.robot.util.Constants.VisionConstants;
 import first.robot.util.FieldConstants;
-import first.robot.util.PoseEstimator;
+import first.robot.util.PoseEstimator.OdometryObservation;
 import first.robot.util.TurretSnapshot;
 
 /**
@@ -52,103 +44,12 @@ import first.robot.util.TurretSnapshot;
  *
  * <p>These are the frames that are easy to mix up — a robot-relative offset compared against a
  * field-relative target reads as a plausible number and aims nowhere near the target.
+ *
+ * <p>Also pins that the wheels and the cameras both reach the pose, what resetting it does, and what
+ * "ready to shoot" means, both right now and as the trigger that rides out a dip.
  */
 class RobotStateTest {
   private static final double kEpsilon = 1e-9;
-
-  /**
-   * A {@link Drive} with stubbed IO, whose reported velocity the test can pose. The pose itself now
-   * lives in the {@link PoseEstimator}, so tests set it through {@link RobotState#resetPose}.
-   */
-  private static final class FakeDrive extends Drive {
-    private ChassisVelocities m_robotRelativeSpeeds = new ChassisVelocities();
-
-    private FakeDrive() {
-      super(new GyroIO() {
-      }, new StubModuleIO(), new StubModuleIO(), new StubModuleIO(), new StubModuleIO());
-    }
-
-    @Override
-    public ChassisVelocities getRobotRelativeSpeeds() {
-      return m_robotRelativeSpeeds;
-    }
-  }
-
-  /** A module that never moves: stopped, pointed straight ahead, and reporting no odometry. */
-  private static final class StubModuleIO implements SwerveModuleIO {
-    @Override
-    public void updateInputs(SwerveModuleIOInputsAutoLogged inputs) {
-    }
-
-    @Override
-    public void setDriveVelocity(
-        org.wpilib.units.measure.LinearVelocity velocity, org.wpilib.units.measure.Force tractionForce) {
-    }
-
-    @Override
-    public void setSteerPosition(Rotation2d position) {
-    }
-
-    @Override
-    public void halt() {
-    }
-  }
-
-  /** Inputs are mutated directly; nothing here drives real hardware. */
-  private static final class StubAngleIO implements AngleMechanismIO {
-    @Override
-    public void updateInputs(AngleMechanismInputsAutoLogged inputs) {
-    }
-
-    @Override
-    public void setTargetAngle(org.wpilib.units.measure.Angle angle) {
-    }
-
-    @Override
-    public org.wpilib.units.measure.Angle zero() {
-      return org.wpilib.units.Units.Degrees.of(0);
-    }
-
-    @Override
-    public void setZeroOffset(org.wpilib.units.measure.Angle offset) {
-    }
-
-    @Override
-    public Gains getConfiguredGains() {
-      return Gains.kZero;
-    }
-
-    @Override
-    public void setGains(Gains gains) {
-    }
-
-    @Override
-    public void halt() {
-    }
-  }
-
-  private static final class StubVelocityIO implements AngularVelocityMechanismIO {
-    @Override
-    public void updateInputs(AngularVelocityMechanismInputsAutoLogged inputs) {
-    }
-
-    @Override
-    public void setTargetAngularVelocity(org.wpilib.units.measure.AngularVelocity velocity) {
-    }
-
-    @Override
-    public Gains getConfiguredGains() {
-      return Gains.kZero;
-    }
-
-    @Override
-    public void setGains(Gains gains) {
-    }
-
-    @Override
-    public void halt() {
-    }
-  }
 
   /** A simulated field that renders nothing and remembers only the teleports it is told about. */
   private static final class RecordingVisionSim implements AprilTagVisionSim {
@@ -162,50 +63,32 @@ class RobotStateTest {
     public void resetRobotPose(Pose2d robotPose) {
       m_teleports.add(robotPose);
     }
+  }
 
-    private List<Pose2d> teleports() {
-      return m_teleports;
+  /** Cameras that see whatever the test says they do. */
+  private static final class FakeVision extends AprilTagVision {
+    private List<AprilTagPoseObservation> m_observations = List.of();
+
+    private FakeVision() {
+      super(List.of());
+    }
+
+    @Override
+    public List<AprilTagPoseObservation> getLatestObservations() {
+      return m_observations;
     }
   }
 
-  private FakeDrive m_drive;
-  private Turret m_turret;
-  private Flywheel m_flywheel;
-  private RobotState m_state;
+  private FakeRobot m_robot;
 
   @BeforeAll
   static void initializeHal() {
-    // RobotState publishes tunables and network booleans, so the HAL has to be up. AdvantageKit's
-    // conduit reads telemetry over the system server's NetworkTables instance and segfaults if it is
-    // touched before the driver station has been refreshed once.
-    HAL.initialize();
-    DriverStationBackend.refreshData();
-  }
-
-  @BeforeEach
-  void clearTuningRegistry() {
-    // Every test builds a fresh Turret, Hood and Flywheel, and each one claims preference keys named
-    // after itself. Without this the second test to run would throw on a duplicate key -- which is
-    // the point of that check, since on a real robot a mechanism is constructed exactly once.
-    TrackedTunables.reset();
+    FakeRobot.initializeHal();
   }
 
   private RobotState newState() {
-    return newState(new AprilTagVision(List.of()));
-  }
-
-  private RobotState newState(AprilTagVision vision) {
-    m_drive = new FakeDrive();
-    m_turret = new Turret(new StubAngleIO());
-    m_flywheel = new Flywheel(new StubVelocityIO());
-
-    // Tilt compensation and the wall clamp are off so that a posed pose comes back unchanged.
-    var poseEstimator = new PoseEstimator(m_drive.getKinematics(), () -> false, () -> false);
-
-    m_state = new RobotState(
-        m_drive, m_turret, new Hood(new StubAngleIO()), m_flywheel,
-        vision, poseEstimator, Fields.DEFAULT_FIELD.loadField());
-    return m_state;
+    m_robot = new FakeRobot();
+    return m_robot.state;
   }
 
   /** The mounting offset rotated into the field frame for a given chassis heading. */
@@ -254,7 +137,7 @@ class RobotStateTest {
   void snapshotCarriesTheChassisHeadingNotTheTurretHeading() {
     var state = newState();
     state.resetPose(new Pose2d(0.0, 0.0, Rotation2d.CCW_90DEG));
-    m_turret.getInputs().currentAngle = Degrees.of(45);
+    m_robot.turret.getInputs().currentAngle = Degrees.of(45);
 
     // The turret setpoint is measured in the robot frame, so the snapshot must expose the chassis
     // heading alone. Folding the turret's own angle in here would double-count it.
@@ -268,7 +151,7 @@ class RobotStateTest {
   void turretVelocityAddsTheLeverArmTermFromChassisRotation() {
     var state = newState();
     double omega = 1.5;
-    m_drive.m_robotRelativeSpeeds = new ChassisVelocities(0.0, 0.0, omega);
+    m_robot.drive.robotRelativeSpeeds = new ChassisVelocities(0.0, 0.0, omega);
 
     ChassisVelocities velocity = state.getTurretSnapshot(Seconds.zero()).fieldRelativeVelocity();
 
@@ -282,7 +165,7 @@ class RobotStateTest {
   @Test
   void turretVelocityIsTheChassisVelocityWhenNotRotating() {
     var state = newState();
-    m_drive.m_robotRelativeSpeeds = new ChassisVelocities(1.0, -2.0, 0.0);
+    m_robot.drive.robotRelativeSpeeds = new ChassisVelocities(1.0, -2.0, 0.0);
 
     ChassisVelocities velocity = state.getTurretSnapshot(Seconds.zero()).fieldRelativeVelocity();
 
@@ -293,7 +176,7 @@ class RobotStateTest {
   @Test
   void latencyProjectsTheSnapshotForward() {
     var state = newState();
-    m_drive.m_robotRelativeSpeeds = new ChassisVelocities(2.0, 0.0, 0.0);
+    m_robot.drive.robotRelativeSpeeds = new ChassisVelocities(2.0, 0.0, 0.0);
 
     double baseline = state.getTurretSnapshot(Seconds.zero()).position().getX();
     double projected = state.getTurretSnapshot(Seconds.of(0.1)).position().getX();
@@ -306,7 +189,7 @@ class RobotStateTest {
   void turretVelocityIsTurnedByTheProjectedHeading() {
     var state = newState();
     double omega = Math.PI / 2 / 0.5;
-    m_drive.m_robotRelativeSpeeds = new ChassisVelocities(1.0, 0.0, omega);
+    m_robot.drive.robotRelativeSpeeds = new ChassisVelocities(1.0, 0.0, omega);
 
     TurretSnapshot snapshot = state.getTurretSnapshot(Seconds.of(0.5));
 
@@ -321,7 +204,7 @@ class RobotStateTest {
   void zeroLatencySnapshotMatchesTheCurrentTurretPose() {
     var state = newState();
     state.resetPose(new Pose2d(1.0, 1.0, Rotation2d.CCW_90DEG));
-    m_drive.m_robotRelativeSpeeds = new ChassisVelocities(3.0, 4.0, 1.0);
+    m_robot.drive.robotRelativeSpeeds = new ChassisVelocities(3.0, 4.0, 1.0);
 
     Translation2d live = state.getTurretPose().getTranslation();
     var snapshot = state.getTurretSnapshot(Seconds.zero()).position();
@@ -345,28 +228,42 @@ class RobotStateTest {
     assertEquals(halfWidth, clamped.getY(), kEpsilon);
   }
 
-  // MARK: - Readiness
+  // MARK: - Pose
 
-  @Test
-  void movingTheAimEndsReadinessAtOnceThoughTheTriggerHoldsOn() {
-    var state = newState();
-    var triggers = Scheduler.getDefault().getDefaultEventLoop();
-    m_flywheel.setTarget(RPM.of(3000));
-    m_flywheel.getInputs().currentAngularVelocity = RPM.of(3000);
-
-    triggers.poll();
-    assertTrue(state.isPreparedToShoot());
-    assertTrue(state.isPreparedToShootTrigger().getAsBoolean());
-
-    m_turret.setTarget(Degrees.of(90));
-
-    triggers.poll();
-    assertFalse(state.isPreparedToShoot(), "the turret has yet to move");
-    // Which is why a shot may not be started on the trigger's word alone.
-    assertTrue(state.isPreparedToShootTrigger().getAsBoolean(), "held through a brief dip");
+  /** The wheels having rolled straight ahead this far since the start, in metres. */
+  private static OdometryObservation rolledForward(double distance, Time timestamp) {
+    var wheels = Stream.generate(() -> new SwerveModulePosition(distance, Rotation2d.ZERO))
+        .limit(4)
+        .toArray(SwerveModulePosition[]::new);
+    return new OdometryObservation(
+        timestamp, wheels, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
-  // MARK: - Pose resets
+  @Test
+  void theWheelsMoveThePoseAndTheCamerasOnlyCorrectIt() throws InterruptedException {
+    var vision = new FakeVision();
+    var robot = new FakeRobot(vision);
+    robot.state.resetPose(new Pose2d(3.0, 4.0, Rotation2d.ZERO));
+    // An observation from the instant of the reset is not believed.
+    Thread.sleep(5);
+
+    // Both from the same loop, so the camera's can only be placed if the odometry went in first.
+    Time now = RobotController.getMeasureTime();
+    robot.drive.odometryObservations = List.of(rolledForward(1.0, now));
+    vision.m_observations = List.of(new AprilTagPoseObservation(
+        VisionConstants.kCameras.get(0),
+        new Pose3d(new Pose2d(4.3, 4.0, Rotation2d.ZERO)),
+        now,
+        Set.of(1, 2),
+        0.02,
+        0.3,
+        new double[] { 2.0, 2.0 }));
+    robot.state.periodic();
+
+    double x = robot.state.getRobotPose().getX();
+    assertTrue(x > 4.0 + 1e-6, "pulled towards what the camera saw, from where the wheels got to");
+    assertTrue(x < 4.3, "but not all the way");
+  }
 
   /**
    * A pose reset reaches the simulated field, which is the one part of that plumbing this code owns.
@@ -381,12 +278,13 @@ class RobotStateTest {
   @Test
   void resettingThePoseTellsTheSimulatedFieldTheRobotWasPutThere() {
     var visionSim = new RecordingVisionSim();
-    var state = newState(new AprilTagVision(List.of(), Optional.of(visionSim)));
+    var state = new FakeRobot(new AprilTagVision(List.of(), Optional.of(visionSim))).state;
     var pose = new Pose2d(5.0, 4.0, Rotation2d.CCW_90DEG);
 
     state.resetPose(pose);
 
-    assertEquals(List.of(pose), visionSim.teleports(),
+    assertEquals(pose, state.getRobotPose());
+    assertEquals(List.of(pose), visionSim.m_teleports,
         "the simulated field should have been told about the teleport, exactly once");
   }
 
@@ -412,5 +310,56 @@ class RobotStateTest {
     DriverStationSim.setAllianceStationId(station);
     DriverStationSim.notifyNewData();
     DriverStationBackend.refreshData();
+  }
+
+  // MARK: - Shot readiness
+
+  private static void pollTriggers() {
+    Scheduler.getDefault().getDefaultEventLoop().poll();
+  }
+
+  @Test
+  void sittingStillAtZeroIsNotReadyToShoot() {
+    // Every mechanism is on target, but nobody has asked for a shot.
+    assertFalse(newState().isPreparedToShoot());
+  }
+
+  @Test
+  void movingTheAimEndsReadinessAtOnceThoughTheTriggerHoldsOn() {
+    var state = newState();
+    m_robot.flywheel.setTarget(RPM.of(3000));
+    m_robot.moveToTargets();
+
+    pollTriggers();
+    assertTrue(state.isPreparedToShoot());
+    assertTrue(state.isPreparedToShootTrigger().getAsBoolean());
+
+    m_robot.turret.setTarget(Degrees.of(90));
+
+    pollTriggers();
+    assertFalse(state.isPreparedToShoot(), "the turret has yet to move");
+    // Which is why a shot may not be started on the trigger's word alone.
+    assertTrue(state.isPreparedToShootTrigger().getAsBoolean(), "held through a brief dip");
+  }
+
+  // MARK: - Mechanisms
+
+  /** Several of these have the same type, so nothing but this would notice two of them swapped. */
+  @Test
+  void eachReadingComesFromItsOwnMechanism() {
+    var state = newState();
+    m_robot.turret.getInputs().currentAngle = Degrees.of(1);
+    m_robot.hood.getInputs().currentAngle = Degrees.of(2);
+    m_robot.intakePivot.getInputs().currentAngle = Degrees.of(3);
+    m_robot.flywheel.getInputs().currentAngularVelocity = RPM.of(4);
+    m_robot.feeder.getInputs().currentAngularVelocity = RPM.of(5);
+    m_robot.intakeRollers.getInputs().currentAngularVelocity = RPM.of(6);
+
+    assertEquals(Degrees.of(1), state.getTurretAngle());
+    assertEquals(Degrees.of(2), state.getHoodAngle());
+    assertEquals(Degrees.of(3), state.getIntakePivotAngle());
+    assertEquals(RPM.of(4), state.getFlywheelVelocity());
+    assertEquals(RPM.of(5), state.getFeederVelocity());
+    assertEquals(RPM.of(6), state.getIntakeRollerVelocity());
   }
 }

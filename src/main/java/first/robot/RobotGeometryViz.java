@@ -8,7 +8,6 @@ import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.units.measure.Angle;
 
 import first.lib.util.GeometryUtil;
-import first.robot.mechanism.intake.IntakePivot;
 import first.robot.util.Constants.VisionConstants;
 
 /**
@@ -78,17 +77,9 @@ public class RobotGeometryViz {
   };
 
   private final RobotState m_state;
-  private final IntakePivot m_intakePivot;
 
-  /**
-   * @param intakePivot read directly rather than through {@code state}, because the intake is not
-   *                    part of any geometry the robot computes: it is drawn and nothing more, so
-   *                    teaching {@link RobotState} about it would add a dependency that only the
-   *                    renderer ever uses
-   */
-  public RobotGeometryViz(RobotState state, IntakePivot intakePivot) {
+  public RobotGeometryViz(RobotState state) {
     m_state = state;
-    m_intakePivot = intakePivot;
   }
 
   public void periodic() {
@@ -119,12 +110,11 @@ public class RobotGeometryViz {
    * CAD model happens to have been exported.
    */
   private Pose3d[] getComponentPoses() {
-    Pose3d turretPose =
-        new Pose3d(kTurretPivot, GeometryUtil.rotation3dFromYaw(m_state.getTurretAngle()));
+    Pose3d turretPose = new Pose3d(kTurretPivot, GeometryUtil.rotation3dFromYaw(m_state.getTurretAngle()));
 
     return new Pose3d[] {
         turretPose,
-        new Pose3d(kIntakePivot, pitch(m_intakePivot.getCurrentMeasurement())),
+        new Pose3d(kIntakePivot, pitch(m_state.getIntakePivotAngle())),
         turretPose.transformBy(new Transform3d(kTurretToHood, pitch(m_state.getHoodAngle()))),
     };
   }

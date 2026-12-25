@@ -49,6 +49,7 @@ import first.robot.mechanism.turret.Turret;
 import first.robot.mechanism.vision.apriltag.AprilTagCameraIOReplay;
 import first.robot.mechanism.vision.apriltag.AprilTagVision;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionFactory;
+import first.robot.mechanism.vision.apriltag.AprilTagVisionProcessor;
 import first.robot.mechanism.vision.apriltag.RobotHeadingSource;
 import first.robot.mode.CompetitionAutoMode;
 import first.robot.mode.CompetitionTeleopMode;
@@ -64,8 +65,8 @@ import first.robot.util.Tuning;
  * {@link CompetitionAutoMode} and {@link CompetitionTeleopMode}, which the base class finds for
  * itself by scanning this package and its subpackages for the annotations they carry.
  *
- * <p>What is left here is what outlives any one of them: the mechanisms, the pose estimate, and the
- * periodic callbacks below. Bindings made in this constructor (while the robot is disabled and no
+ * <p>What is left here is what outlives any one of them: the mechanisms, the view of them that
+ * commands read, and the periodic callbacks below. Bindings made in this constructor (while the robot is disabled and no
  * opmode is selected) land in the scheduler's global binding scope, whereas anything an opmode
  * binds is scoped to that opmode and dropped when another one is selected. That is the reason the
  * driver controls and the auto routines sit in the opmodes rather than here: selecting a different
@@ -124,10 +125,34 @@ public class Robot extends LoggedOpModeRobot {
         poseEstimator::getOdometryPose)
         .createVision(VisionConstants.kCameras);
 
-    state = new RobotState(drive, turret, hood, flywheel, vision, poseEstimator, field);
-    var geometryViz = new RobotGeometryViz(state, intakePivot);
+    // The same layout instance the cameras solve against: a filter judging their observations by
+    // another copy could be judging them by the wrong field.
+    //
+    // The velocity is the drivetrain's own, not the one implied by the estimate. The filter uses it to
+    // price timestamp error, and reading it from the estimate would make how much an observation is
+    // trusted depend on the estimate that observation is about to correct.
+    var visionProcessor = new AprilTagVisionProcessor(
+        field,
+        drive::getRobotRelativeSpeeds,
+        Tuning.kSingleTagEstimation,
+        Tuning.kEnableVisionObservations,
+        poseEstimator::addVisionObservation);
+
+    state = new RobotState(
+        drive,
+        turret,
+        hood,
+        flywheel,
+        feeder,
+        intakePivot,
+        intakeRollers,
+        vision,
+        visionProcessor,
+        poseEstimator);
+    var geometryViz = new RobotGeometryViz(state);
 
     Scheduler.getDefault().addPeriodic(TrackedTunables::refresh);
+    Scheduler.getDefault().addPeriodic(Tuning::logToggles);
     Scheduler.getDefault().addPeriodic(state::periodic);
 
     // After state::periodic, so the model is drawn from the pose estimate this loop produced

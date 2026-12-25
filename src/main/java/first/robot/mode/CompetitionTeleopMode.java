@@ -13,6 +13,7 @@ import first.robot.mechanism.drive.DriveHeadingController;
 import first.robot.oi.CompetitionDriverControls;
 import first.robot.util.Constants;
 import first.robot.util.SwerveInputStream;
+import first.robot.util.Tuning;
 
 /**
  * The teleoperated driver experience: controller bindings, the drive default command, and the state
@@ -52,7 +53,16 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
 
     // Built from the driver's stream, so a command that aims the chassis for the robot still leaves
     // translation under the driver's hand rather than freezing them in place while it turns.
-    m_robotCommands = new RobotCommandFactory(robot, swerveInputStream);
+    m_robotCommands = new RobotCommandFactory(
+        robot.state,
+        robot.drive,
+        robot.turret,
+        robot.hood,
+        robot.flywheel,
+        robot.feeder,
+        robot.intakePivot,
+        robot.intakeRollers,
+        swerveInputStream);
 
     Command joystickDriveCommand = robot.drive.driveCommand(
         swerveInputStream.getNormalDriveSupplier(), "Joystick Drive");
@@ -103,7 +113,7 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
 
   private Command toggleFixedTurretMode() {
     return Command.noRequirements(
-        coroutine -> m_robot.state.setFixedTurretMode(!m_robot.state.isFixedTurretModeEnabled()))
+        coroutine -> Tuning.kFixedTurretMode.set(!Tuning.kFixedTurretMode.get()))
         .named("Toggle Fixed Turret Mode");
   }
 

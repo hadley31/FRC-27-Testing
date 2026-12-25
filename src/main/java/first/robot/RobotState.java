@@ -10,7 +10,6 @@ import org.wpilib.command3.Trigger;
 import org.wpilib.command3.button.RobotModeTriggers;
 import org.wpilib.driverstation.Alliance;
 import org.wpilib.driverstation.MatchState;
-import org.wpilib.fields.Field;
 import org.wpilib.math.filter.Debouncer.DebounceType;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
@@ -30,24 +29,38 @@ import org.wpilib.units.measure.Time;
 
 import first.lib.util.GeometryUtil;
 import first.robot.mechanism.drive.Drive;
+import first.robot.mechanism.feeder.Feeder;
 import first.robot.mechanism.flywheel.Flywheel;
 import first.robot.mechanism.hood.Hood;
+import first.robot.mechanism.intake.IntakePivot;
+import first.robot.mechanism.intake.IntakeRollers;
 import first.robot.mechanism.turret.Turret;
 import first.robot.mechanism.vision.apriltag.AprilTagVision;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionProcessor;
 import first.robot.util.Constants.RobotGeometryConstants;
 import first.robot.util.FieldConstants;
 import first.robot.util.PoseEstimator;
-import first.robot.util.Tuning;
 import first.robot.util.TurretSnapshot;
 
 /**
- * The robot's derived state: where it is, how fast it is moving, where its turret is pointing, and
- * the conditions the commands key off.
+ * Everything there is to know about the robot, in one place: what each mechanism measures, and what
+ * follows from them together, such as where the turret is on the field or whether a shot is ready.
  *
- * <p>This is the single place that composes raw mechanism readings into field-frame geometry, so
- * that consumers ask questions rather than repeating transforms. It depends on the mechanisms it
- * actually reads rather than on {@link Robot} as a whole, which keeps it constructible in a test.
+ * <p>This is a read-only view on top of the mechanisms:
+ *
+ * <ul>
+ *   <li>Commands read the robot from here, never from a mechanism. A command then does not need to
+ *       know, or be given, the mechanism that a reading comes from.
+ *   <li>Commands change the robot only by calling a mechanism, never through here. So the mechanisms
+ *       passed to a command are exactly the ones it may change.
+ * </ul>
+ *
+ * <p>Nothing here may therefore set a target or otherwise move a mechanism, and no mechanism may know
+ * that this class exists.
+ *
+ * <p>The one exception is where the robot is on the field. That is worked out here, from what both the
+ * drivetrain and the cameras report, because it belongs to neither. So it is also corrected here, with
+ * {@link #resetPose} and {@link #resetHeading}. Those move nothing, so they need no mechanism.
  */
 public class RobotState {
   private static final AngularVelocity kFeedingFlywheelFloor = RPM.of(1600);
@@ -59,14 +72,16 @@ public class RobotState {
   private final Turret m_turret;
   private final Hood m_hood;
   private final Flywheel m_flywheel;
+  private final Feeder m_feeder;
+  private final IntakePivot m_intakePivot;
+  private final IntakeRollers m_intakeRollers;
   private final AprilTagVision m_vision;
+  private final AprilTagVisionProcessor m_visionProcessor;
   private final PoseEstimator m_poseEstimator;
 
-  private final Trigger m_isPreparedToShootTrigger;
-  private final Trigger m_isFeedingTrigger;
   private final Trigger m_inAllianceZoneTrigger;
-
-  private final AprilTagVisionProcessor m_visionProcessor;
+  private final Trigger m_isFeedingTrigger;
+  private final Trigger m_isPreparedToShootTrigger;
 
   private final Field2d m_field2d = new Field2d();
 
@@ -74,37 +89,42 @@ public class RobotState {
       .createBuffer(kPoseBufferSeconds);
 
   /**
-   * @param field the tag layout the vision filter measures tag distances against. Passed in rather
-   *              than loaded here so that it is the same layout instance the cameras solve against:
-   *              a second load would be a second copy to keep in step, and a filter judging
-   *              observations by a layout the cameras never used would be judging them by the wrong
-   *              field.
+   * Built once, by {@code Robot}. Triggers belong to whatever scope creates them, and the ones here
+   * have to outlive any one opmode.
+   *
+   * @param visionProcessor what the vision observations go through on their way to
+   *                        {@code poseEstimator}, which it must have been built to feed
+   * @param poseEstimator   built outside because the cameras need its heading, and so have to be built
+   *                        between it and this. Nothing else may feed or reset it
    */
-  public RobotState(Drive drive, Turret turret, Hood hood, Flywheel flywheel, AprilTagVision vision,
-      PoseEstimator poseEstimator, Field field) {
+  public RobotState(
+      Drive drive,
+      Turret turret,
+      Hood hood,
+      Flywheel flywheel,
+      Feeder feeder,
+      IntakePivot intakePivot,
+      IntakeRollers intakeRollers,
+      AprilTagVision vision,
+      AprilTagVisionProcessor visionProcessor,
+      PoseEstimator poseEstimator) {
     m_drive = drive;
     m_turret = turret;
     m_hood = hood;
     m_flywheel = flywheel;
+    m_feeder = feeder;
+    m_intakePivot = intakePivot;
+    m_intakeRollers = intakeRollers;
     m_vision = vision;
+    m_visionProcessor = visionProcessor;
     m_poseEstimator = poseEstimator;
-
-    // The drivetrain's own velocity, not the velocity implied by the estimate: the vision filter
-    // uses it to price timestamp error, and reading it from the estimate would make how much an
-    // observation is trusted depend on the estimate that observation is about to correct.
-    m_visionProcessor = new AprilTagVisionProcessor(
-        field,
-        m_drive::getRobotRelativeSpeeds,
-        Tuning.kSingleTagEstimation,
-        Tuning.kEnableVisionObservations,
-        m_poseEstimator::addVisionObservation);
 
     m_inAllianceZoneTrigger = new Trigger(this::inAllianceZone)
         .debounce(Seconds.of(0.2), DebounceType.FALLING);
 
     m_isFeedingTrigger = m_turret.isNearTargetTrigger()
         .and(() -> m_flywheel.isNearTarget(kFeedingFlywheelTolerance))
-        .and(() -> m_flywheel.getCurrentMeasurement().gt(kFeedingFlywheelFloor))
+        .and(() -> getFlywheelVelocity().gt(kFeedingFlywheelFloor))
         .and(RobotModeTriggers.teleop())
         .and(m_inAllianceZoneTrigger.negate());
 
@@ -114,16 +134,15 @@ public class RobotState {
     Tunables.publish("Field", m_field2d);
   }
 
+  /** Works out where the robot is, and logs it. Call once a loop, after the mechanisms update. */
   public void periodic() {
-    // Handle odometry and vision observations
+    // Odometry first, so that what the cameras saw is placed against where the robot has got to.
     m_drive.getOdometryObservations().forEach(m_poseEstimator::addOdometryObservation);
     m_visionProcessor.process(m_vision.getLatestObservations());
 
     Time timestamp = RobotController.getMeasureTime();
     Pose2d robotPose = getRobotPose();
 
-    Logger.recordOutput("RobotState/Toggles/FixedTurretModeEnabled", isFixedTurretModeEnabled());
-    Logger.recordOutput("RobotState/Toggles/AutoAimEnabled", isAutoAimEnabled());
     Logger.recordOutput("RobotState/Geometry/TurretPose", getTurretPose());
     Logger.recordOutput("RobotState/Odometry/FieldRelativeSpeeds", getFieldRelativeSpeeds());
     Logger.recordOutput("RobotState/Odometry/FieldRelativeTurretSpeeds", getFieldRelativeTurretSpeeds());
@@ -176,6 +195,7 @@ public class RobotState {
     return m_poseEstimator.getEstimatedPose();
   }
 
+  /** Takes the robot to be at {@code pose}, whatever the estimate said before. */
   public void resetPose(Pose2d pose) {
     m_poseEstimator.resetPose(m_drive.getRawGyroAngle(), m_drive.getModulePositions(), pose);
 
@@ -273,8 +293,7 @@ public class RobotState {
    *     chassis velocity and the lever arm into the field frame
    */
   public ChassisVelocities getFieldRelativeTurretSpeeds(Pose2d robotPose) {
-    ChassisVelocities robotSpeeds =
-        getRobotRelativeSpeeds().toFieldRelative(robotPose.getRotation());
+    ChassisVelocities robotSpeeds = getRobotRelativeSpeeds().toFieldRelative(robotPose.getRotation());
 
     // v = omega x r, with r the mounting offset rotated into the field frame.
     Translation2d leverArm = RobotGeometryConstants.kRobotToTurret.rotateBy(robotPose.getRotation());
@@ -285,7 +304,7 @@ public class RobotState {
         0.0));
   }
 
-  // MARK: - Mechanism readings
+  // MARK: - Mechanisms
 
   public Angle getTurretAngle() {
     return m_turret.getCurrentMeasurement();
@@ -297,6 +316,18 @@ public class RobotState {
 
   public AngularVelocity getFlywheelVelocity() {
     return m_flywheel.getCurrentMeasurement();
+  }
+
+  public AngularVelocity getFeederVelocity() {
+    return m_feeder.getCurrentMeasurement();
+  }
+
+  public Angle getIntakePivotAngle() {
+    return m_intakePivot.getCurrentMeasurement();
+  }
+
+  public AngularVelocity getIntakeRollerVelocity() {
+    return m_intakeRollers.getCurrentMeasurement();
   }
 
   // MARK: - Conditions
@@ -330,19 +361,5 @@ public class RobotState {
     return MatchState.getAlliance().orElse(Alliance.BLUE) == Alliance.BLUE
         ? robotX < hubX
         : robotX > hubX;
-  }
-
-  // MARK: - Driver toggles
-
-  public void setFixedTurretMode(boolean enabled) {
-    Tuning.kFixedTurretMode.set(enabled);
-  }
-
-  public boolean isFixedTurretModeEnabled() {
-    return Tuning.kFixedTurretMode.getAsBoolean();
-  }
-
-  public boolean isAutoAimEnabled() {
-    return Tuning.kAutoAim.getAsBoolean();
   }
 }

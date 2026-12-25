@@ -71,10 +71,21 @@ public class CompetitionAutoMode extends PeriodicOpMode {
 
     // A stream with no sticks behind it: in auto there is no driver to blend translation with, so a
     // command that aims the chassis rotates in place.
-    m_commands = new RobotCommandFactory(robot, SwerveInputStream.of(
+    SwerveInputStream swerveInputStream = SwerveInputStream.of(
         robot.state::getRobotPose,
         new DriveHeadingController(
-            Constants.DriveConstants.kMaxAngularVelocity, "SwerveInputStream/Auto")));
+            Constants.DriveConstants.kMaxAngularVelocity, "SwerveInputStream/Auto"));
+
+    m_commands = new RobotCommandFactory(
+        robot.state,
+        robot.drive,
+        robot.turret,
+        robot.hood,
+        robot.flywheel,
+        robot.feeder,
+        robot.intakePivot,
+        robot.intakeRollers,
+        swerveInputStream);
 
     // A path commands the drivetrain only while it runs, and the last velocity holds until the next one.
     // Without this the robot drifts while it shoots, and drives on once it has run out of paths.

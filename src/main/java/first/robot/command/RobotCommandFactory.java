@@ -17,7 +17,14 @@ import org.wpilib.units.measure.AngularVelocity;
 
 import first.lib.tuning.TrackedTunables;
 import first.lib.util.GeometryUtil;
-import first.robot.Robot;
+import first.robot.RobotState;
+import first.robot.mechanism.drive.Drive;
+import first.robot.mechanism.feeder.Feeder;
+import first.robot.mechanism.flywheel.Flywheel;
+import first.robot.mechanism.hood.Hood;
+import first.robot.mechanism.intake.IntakePivot;
+import first.robot.mechanism.intake.IntakeRollers;
+import first.robot.mechanism.turret.Turret;
 import first.robot.util.FieldConstants;
 import first.robot.util.ShotCalculationUtil;
 import first.robot.util.ShotParameters;
@@ -25,6 +32,12 @@ import first.robot.util.SwerveInputStream;
 import first.robot.util.Tuning;
 import first.robot.util.TurretSnapshot;
 
+/**
+ * Every command the opmodes are built from, in one place.
+ *
+ * <p>Commands here read the robot from {@link RobotState}, and change it only through the mechanisms
+ * passed in.
+ */
 public class RobotCommandFactory {
   /**
    * Where the turret parks while the chassis does the aiming, in fixed-turret mode.
@@ -56,30 +69,54 @@ public class RobotCommandFactory {
    */
   private static final AngularVelocity kChassisAimSettledRate = DegreesPerSecond.of(20);
 
-  private final Robot m_robot;
+  private final RobotState m_state;
+  private final Drive m_drive;
+  private final Turret m_turret;
+  private final Hood m_hood;
+  private final Flywheel m_flywheel;
+  private final Feeder m_feeder;
+  private final IntakePivot m_intakePivot;
+  private final IntakeRollers m_intakeRollers;
   private final ShotCalculationUtil m_shotCalculationUtil = new ShotCalculationUtil(Tuning.kVelocityCompensation);
   private final SwerveInputStream m_driveInputs;
 
   /**
+   * @param state       everything these commands read. The mechanisms after it are the ones they move
    * @param driveInputs the translation the robot's own chassis-aim commands rotate on top of.
    *                    Teleop passes the driver's sticks, so aiming does not freeze them in place;
    *                    auto passes a stream with no sticks behind it, which rotates in place. That
    *                    this is a constructor parameter is why no command in here needs to know which
    *                    mode it is running in.
    */
-  public RobotCommandFactory(Robot robot, SwerveInputStream driveInputs) {
-    m_robot = robot;
+  public RobotCommandFactory(
+      RobotState state,
+      Drive drive,
+      Turret turret,
+      Hood hood,
+      Flywheel flywheel,
+      Feeder feeder,
+      IntakePivot intakePivot,
+      IntakeRollers intakeRollers,
+      SwerveInputStream driveInputs) {
+    m_state = state;
+    m_drive = drive;
+    m_turret = turret;
+    m_hood = hood;
+    m_flywheel = flywheel;
+    m_feeder = feeder;
+    m_intakePivot = intakePivot;
+    m_intakeRollers = intakeRollers;
     m_driveInputs = driveInputs;
   }
 
   public Command haltAllMechanisms() {
     return Command
-        .requiring(m_robot.feeder, m_robot.flywheel, m_robot.turret, m_robot.hood)
+        .requiring(m_feeder, m_flywheel, m_turret, m_hood)
         .executing(coroutine -> {
-          m_robot.feeder.halt();
-          m_robot.flywheel.halt();
-          m_robot.turret.halt();
-          m_robot.hood.halt();
+          m_feeder.halt();
+          m_flywheel.halt();
+          m_turret.halt();
+          m_hood.halt();
         })
         .named("Halt All Mechanisms");
   }
@@ -92,9 +129,9 @@ public class RobotCommandFactory {
   }
 
   public Command feedFuel() {
-    return m_robot.feeder
+    return m_feeder
         .setTargetCommand(RPM.of(1000))
-        .whenCanceled(m_robot.feeder::halt)
+        .whenCanceled(m_feeder::halt)
         .named("Feed Fuel");
   }
 
@@ -118,7 +155,7 @@ public class RobotCommandFactory {
   public Command pointChassisAtPoint(Supplier<Translation2d> target) {
     return holdChassisHeading(
         () -> {
-          var robotPose = m_robot.state.getRobotPose();
+          var robotPose = m_state.getRobotPose();
           return GeometryUtil.bearing(
               robotPose.getTranslation(), target.get(), robotPose.getRotation());
         },
@@ -134,7 +171,7 @@ public class RobotCommandFactory {
    * holding belongs here.
    */
   private Command holdChassisHeading(Supplier<Rotation2d> heading, String name) {
-    return m_robot.drive.driveCommand(
+    return m_drive.driveCommand(
         m_driveInputs.getHeadingLockedDriveSupplier(heading), name);
   }
 
@@ -156,22 +193,22 @@ public class RobotCommandFactory {
    */
   private Command autoAim(ChassisAimGoal goal) {
     return Command
-        .requiring(m_robot.flywheel, m_robot.turret, m_robot.hood)
+        .requiring(m_flywheel, m_turret, m_hood)
         .executing(coroutine -> {
           Command chassisAim = holdChassisHeading(goal::heading, "Point Chassis At Hub");
           boolean aiming = false;
 
           while (true) {
-            boolean fixedTurret = m_robot.state.isFixedTurretModeEnabled();
+            boolean fixedTurret = Tuning.kFixedTurretMode.get();
 
             // Taken once and reused, so the turret setpoint and the chassis heading describe the
             // same instant.
             TurretSnapshot snapshot = currentTurretSnapshot();
             ShotParameters parameters = calculateShot(snapshot);
 
-            m_robot.flywheel.setTarget(parameters.targetFlywheelSpeed());
-            m_robot.hood.setTarget(parameters.targetHoodAngle());
-            m_robot.turret.setTarget(turretTarget(parameters));
+            m_flywheel.setTarget(parameters.targetFlywheelSpeed());
+            m_hood.setTarget(parameters.targetHoodAngle());
+            m_turret.setTarget(turretTarget(parameters));
 
             goal.set(
                 ShotCalculationUtil.chassisHeadingForTurretBore(
@@ -229,12 +266,12 @@ public class RobotCommandFactory {
    *     its own.
    */
   private Command feedWhileAimed(ChassisAimGoal goal) {
-    BooleanSupplier onTarget = () -> m_robot.state.isPreparedToShootTrigger().getAsBoolean()
+    BooleanSupplier onTarget = () -> m_state.isPreparedToShootTrigger().getAsBoolean()
         && goal.isAimed(
-            m_robot.state.getRobotPose().getRotation(),
+            m_state.getRobotPose().getRotation(),
             // Robot-relative, since a rotation rate is the same number in either frame and the
             // field-relative accessor would rotate two translations to arrive at it.
-            DegreesPerSecond.of(Math.toDegrees(m_robot.state.getRobotRelativeSpeeds().omega)),
+            DegreesPerSecond.of(Math.toDegrees(m_state.getRobotRelativeSpeeds().omega)),
             kChassisAimTolerance,
             kChassisAimSettledRate);
 
@@ -242,7 +279,7 @@ public class RobotCommandFactory {
       while (true) {
         // Starting asks for more than carrying on does. The trigger holds through a brief dip, so for
         // a moment after the aim moves it still speaks for the old one.
-        coroutine.waitUntil(() -> onTarget.getAsBoolean() && m_robot.state.isPreparedToShoot());
+        coroutine.waitUntil(() -> onTarget.getAsBoolean() && m_state.isPreparedToShoot());
         coroutine.await(
             feedFuel().until(() -> !onTarget.getAsBoolean()).named("Feed While Aimed"));
       }
@@ -268,10 +305,10 @@ public class RobotCommandFactory {
    * {@code autoAim}.
    */
   public Command trackHubWithTurret() {
-    return m_robot.turret.run(coroutine -> {
+    return m_turret.run(coroutine -> {
       while (true) {
-        if (m_robot.state.isAutoAimEnabled()) {
-          m_robot.turret.setTarget(turretTarget(calculateShot(currentTurretSnapshot())));
+        if (Tuning.kAutoAim.get()) {
+          m_turret.setTarget(turretTarget(calculateShot(currentTurretSnapshot())));
         }
 
         coroutine.yield();
@@ -283,7 +320,7 @@ public class RobotCommandFactory {
 
   /** Where the turret belongs for a shot: on target, unless the chassis is doing the aiming. */
   private Angle turretTarget(ShotParameters parameters) {
-    return m_robot.state.isFixedTurretModeEnabled()
+    return Tuning.kFixedTurretMode.get()
         ? kFixedTurretAngle
         : parameters.targetTurretAngle();
   }
@@ -291,41 +328,41 @@ public class RobotCommandFactory {
   // MARK: - Feeder
 
   public Command haltFeeder() {
-    return m_robot.feeder.haltCommand();
+    return m_feeder.haltCommand();
   }
 
   // MARK: - Flywheel
 
   public Command haltFlywheel() {
-    return m_robot.flywheel.haltCommand();
+    return m_flywheel.haltCommand();
   }
 
   // MARK: - Hood
 
   public Command stowHood() {
-    return m_robot.hood.setTargetCommand(Degrees.zero()).named("Stow Hood");
+    return m_hood.setTargetCommand(Degrees.zero()).named("Stow Hood");
   }
 
   // MARK: - Intake
 
   public Command extendIntakePivot() {
-    return m_robot.intakePivot.setTargetCommand(Degrees.zero()).named("Extend Intake Pivot");
+    return m_intakePivot.setTargetCommand(Degrees.zero()).named("Extend Intake Pivot");
   }
 
   public Command stowIntakePivot() {
-    return m_robot.intakePivot.setTargetCommand(Degrees.of(60)).named("Stow Intake Pivot");
+    return m_intakePivot.setTargetCommand(Degrees.of(60)).named("Stow Intake Pivot");
   }
 
   public Command haltIntakeRollers() {
-    return m_robot.intakeRollers.haltCommand();
+    return m_intakeRollers.haltCommand();
   }
 
   public Command runIntakeRollersIn() {
-    return m_robot.intakeRollers.setTargetCommand(kIntakeRollerSpeed).named("Run Intake Rollers In");
+    return m_intakeRollers.setTargetCommand(kIntakeRollerSpeed).named("Run Intake Rollers In");
   }
 
   public Command runIntakeRollersOut() {
-    return m_robot.intakeRollers.setTargetCommand(() -> kIntakeRollerSpeed.get().unaryMinus())
+    return m_intakeRollers.setTargetCommand(() -> kIntakeRollerSpeed.get().unaryMinus())
         .named("Run Intake Rollers Out");
   }
 
@@ -362,7 +399,7 @@ public class RobotCommandFactory {
 
   /** The snapshot a shot should be solved from now, projected forward by the actuation latency. */
   private TurretSnapshot currentTurretSnapshot() {
-    return m_robot.state.getTurretSnapshot(
+    return m_state.getTurretSnapshot(
         Tuning.kScoringShotProfile.profile().actuationLatency());
   }
 }
