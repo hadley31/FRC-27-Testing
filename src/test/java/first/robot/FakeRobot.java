@@ -5,7 +5,6 @@ import static org.wpilib.units.Units.RPM;
 import java.util.List;
 
 import org.wpilib.driverstation.internal.DriverStationBackend;
-import org.wpilib.fields.Fields;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
@@ -33,9 +32,7 @@ import first.robot.mechanism.intake.IntakePivot;
 import first.robot.mechanism.intake.IntakeRollers;
 import first.robot.mechanism.turret.Turret;
 import first.robot.mechanism.vision.apriltag.AprilTagVision;
-import first.robot.mechanism.vision.apriltag.AprilTagVisionProcessor;
 import first.robot.util.PoseEstimator;
-import first.robot.util.PoseEstimator.OdometryObservation;
 
 /**
  * The robot's mechanisms with no hardware behind them, and the state built on top of them.
@@ -73,12 +70,6 @@ public final class FakeRobot {
 
     // Tilt compensation and the wall clamp are off so that a posed pose comes back unchanged.
     var poseEstimator = new PoseEstimator(drive.getKinematics(), () -> false, () -> false);
-    var visionProcessor = new AprilTagVisionProcessor(
-        Fields.DEFAULT_FIELD.loadField(),
-        drive::getRobotRelativeSpeeds,
-        () -> true,
-        () -> true,
-        poseEstimator::addVisionObservation);
 
     state = new RobotState(
         drive,
@@ -89,7 +80,6 @@ public final class FakeRobot {
         intakePivot,
         intakeRollers,
         vision,
-        visionProcessor,
         poseEstimator);
   }
 
@@ -122,10 +112,9 @@ public final class FakeRobot {
     return m_feederIO.m_commanded.gt(RPM.zero());
   }
 
-  /** A {@link Drive} with stubbed IO, whose reported velocity and odometry the test can pose. */
+  /** A {@link Drive} with stubbed IO, whose reported velocity the test can pose. */
   public static final class FakeDrive extends Drive {
     public ChassisVelocities robotRelativeSpeeds = new ChassisVelocities();
-    public List<OdometryObservation> odometryObservations = List.of();
 
     private FakeDrive() {
       super(new GyroIO() {
@@ -135,11 +124,6 @@ public final class FakeRobot {
     @Override
     public ChassisVelocities getRobotRelativeSpeeds() {
       return robotRelativeSpeeds;
-    }
-
-    @Override
-    public List<OdometryObservation> getOdometryObservations() {
-      return odometryObservations;
     }
   }
 

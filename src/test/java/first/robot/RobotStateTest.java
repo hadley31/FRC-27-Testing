@@ -11,8 +11,6 @@ import static org.wpilib.units.Units.Seconds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.Set;
-import java.util.stream.Stream;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -20,22 +18,15 @@ import org.wpilib.command3.Scheduler;
 import org.wpilib.driverstation.internal.DriverStationBackend;
 import org.wpilib.hardware.hal.AllianceStationID;
 import org.wpilib.math.geometry.Pose2d;
-import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
-import org.wpilib.math.kinematics.SwerveModulePosition;
 import org.wpilib.simulation.DriverStationSim;
-import org.wpilib.system.RobotController;
-import org.wpilib.units.measure.Time;
 
-import first.robot.mechanism.vision.apriltag.AprilTagPoseObservation;
 import first.robot.mechanism.vision.apriltag.AprilTagVision;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionSim;
 import first.robot.util.Constants.RobotGeometryConstants;
-import first.robot.util.Constants.VisionConstants;
 import first.robot.util.FieldConstants;
-import first.robot.util.PoseEstimator.OdometryObservation;
 import first.robot.util.TurretSnapshot;
 
 /**
@@ -45,8 +36,8 @@ import first.robot.util.TurretSnapshot;
  * <p>These are the frames that are easy to mix up — a robot-relative offset compared against a
  * field-relative target reads as a plausible number and aims nowhere near the target.
  *
- * <p>Also pins that the wheels and the cameras both reach the pose, what resetting it does, and what
- * "ready to shoot" means, both right now and as the trigger that rides out a dip.
+ * <p>Also pins what resetting the pose does, and what "ready to shoot" means, both right now and as
+ * the trigger that rides out a dip.
  */
 class RobotStateTest {
   private static final double kEpsilon = 1e-9;
@@ -62,20 +53,6 @@ class RobotStateTest {
     @Override
     public void resetRobotPose(Pose2d robotPose) {
       m_teleports.add(robotPose);
-    }
-  }
-
-  /** Cameras that see whatever the test says they do. */
-  private static final class FakeVision extends AprilTagVision {
-    private List<AprilTagPoseObservation> m_observations = List.of();
-
-    private FakeVision() {
-      super(List.of());
-    }
-
-    @Override
-    public List<AprilTagPoseObservation> getLatestObservations() {
-      return m_observations;
     }
   }
 
@@ -229,41 +206,6 @@ class RobotStateTest {
   }
 
   // MARK: - Pose
-
-  /** The wheels having rolled straight ahead this far since the start, in metres. */
-  private static OdometryObservation rolledForward(double distance, Time timestamp) {
-    var wheels = Stream.generate(() -> new SwerveModulePosition(distance, Rotation2d.ZERO))
-        .limit(4)
-        .toArray(SwerveModulePosition[]::new);
-    return new OdometryObservation(
-        timestamp, wheels, Optional.empty(), Optional.empty(), Optional.empty());
-  }
-
-  @Test
-  void theWheelsMoveThePoseAndTheCamerasOnlyCorrectIt() throws InterruptedException {
-    var vision = new FakeVision();
-    var robot = new FakeRobot(vision);
-    robot.state.resetPose(new Pose2d(3.0, 4.0, Rotation2d.ZERO));
-    // An observation from the instant of the reset is not believed.
-    Thread.sleep(5);
-
-    // Both from the same loop, so the camera's can only be placed if the odometry went in first.
-    Time now = RobotController.getMeasureTime();
-    robot.drive.odometryObservations = List.of(rolledForward(1.0, now));
-    vision.m_observations = List.of(new AprilTagPoseObservation(
-        VisionConstants.kCameras.get(0),
-        new Pose3d(new Pose2d(4.3, 4.0, Rotation2d.ZERO)),
-        now,
-        Set.of(1, 2),
-        0.02,
-        0.3,
-        new double[] { 2.0, 2.0 }));
-    robot.state.periodic();
-
-    double x = robot.state.getRobotPose().getX();
-    assertTrue(x > 4.0 + 1e-6, "pulled towards what the camera saw, from where the wheels got to");
-    assertTrue(x < 4.3, "but not all the way");
-  }
 
   /**
    * A pose reset reaches the simulated field, which is the one part of that plumbing this code owns.

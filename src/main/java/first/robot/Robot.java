@@ -83,6 +83,10 @@ public class Robot extends LoggedOpModeRobot {
   public final AprilTagVision vision;
   public final RobotState state;
 
+  private final AprilTagVisionProcessor visionProcessor;
+  private final PoseEstimator poseEstimator;
+  private final RobotGeometryViz geometryViz;
+
   public Robot() {
     // AdvantageKit must be configured and started before anything else is constructed, so that IO
     // implementations can log or replay their first set of inputs on the very first cycle.
@@ -109,7 +113,7 @@ public class Robot extends LoggedOpModeRobot {
     intakeRollers = new IntakeRollers(new TalonFXAngularVelocityMechanismIO(
         MechanismConstants.kIntakeRollersId, MECHANISM_BUS, MechanismConstants.intakeRollersConfig()));
 
-    var poseEstimator = new PoseEstimator(drive.getKinematics(), Tuning.kOdometryTiltCompensation, Tuning.kWallClamp);
+    poseEstimator = new PoseEstimator(drive.getKinematics(), Tuning.kOdometryTiltCompensation, Tuning.kWallClamp);
 
     Field field = Fields.DEFAULT_FIELD.loadField();
 
@@ -131,7 +135,7 @@ public class Robot extends LoggedOpModeRobot {
     // The velocity is the drivetrain's own, not the one implied by the estimate. The filter uses it to
     // price timestamp error, and reading it from the estimate would make how much an observation is
     // trusted depend on the estimate that observation is about to correct.
-    var visionProcessor = new AprilTagVisionProcessor(
+    visionProcessor = new AprilTagVisionProcessor(
         field,
         drive::getRobotRelativeSpeeds,
         Tuning.kSingleTagEstimation,
@@ -147,17 +151,16 @@ public class Robot extends LoggedOpModeRobot {
         intakePivot,
         intakeRollers,
         vision,
-        visionProcessor,
         poseEstimator);
-    var geometryViz = new RobotGeometryViz(state);
+    geometryViz = new RobotGeometryViz(state);
 
+    Runnable tracedUpdateOdometry = () -> LoggedTracer.traced("Robot.updateOdometry", this::updateOdometry);
+
+    // The mechanisms registered their own updates as they were built, so this runs after them. The
+    // scheduler then polls triggers and runs commands, which therefore see this loop's pose.
+    Scheduler.getDefault().addPeriodic(tracedUpdateOdometry);
     Scheduler.getDefault().addPeriodic(TrackedTunables::refresh);
     Scheduler.getDefault().addPeriodic(Tuning::logToggles);
-    Scheduler.getDefault().addPeriodic(state::periodic);
-
-    // After state::periodic, so the model is drawn from the pose estimate this loop produced
-    // rather than the previous one's.
-    Scheduler.getDefault().addPeriodic(geometryViz::periodic);
   }
 
   /**
@@ -261,8 +264,11 @@ public class Robot extends LoggedOpModeRobot {
   @Override
   public void robotPeriodic() {
     LoggedTracer.reset();
+
     LoggedTracer.traced("Scheduler.run", Scheduler.getDefault()::run);
-    state.logTriggers();
+    LoggedTracer.traced("RobotState.log", state::log);
+    LoggedTracer.traced("RobotGeometryViz.periodic", geometryViz::periodic);
+
     SchedulerLogger.log(Scheduler.getDefault());
 
     // Every span opened this loop should have been closed by now, so anything still open never
@@ -270,5 +276,11 @@ public class Robot extends LoggedOpModeRobot {
     // keeps a leaked span from swallowing the next loop's measurements as children of itself, and
     // publishes the offenders so the mistake is visible.
     LoggedTracer.clearTraces();
+  }
+
+  private void updateOdometry() {
+    // Odometry first, so that what the cameras saw is placed against where the robot has got to.
+    drive.getOdometryObservations().forEach(poseEstimator::addOdometryObservation);
+    visionProcessor.process(vision.getLatestObservations());
   }
 }

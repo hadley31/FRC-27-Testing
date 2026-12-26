@@ -36,7 +36,6 @@ import first.robot.mechanism.intake.IntakePivot;
 import first.robot.mechanism.intake.IntakeRollers;
 import first.robot.mechanism.turret.Turret;
 import first.robot.mechanism.vision.apriltag.AprilTagVision;
-import first.robot.mechanism.vision.apriltag.AprilTagVisionProcessor;
 import first.robot.util.Constants.RobotGeometryConstants;
 import first.robot.util.FieldConstants;
 import first.robot.util.PoseEstimator;
@@ -58,9 +57,8 @@ import first.robot.util.TurretSnapshot;
  * <p>Nothing here may therefore set a target or otherwise move a mechanism, and no mechanism may know
  * that this class exists.
  *
- * <p>The one exception is where the robot is on the field. That is worked out here, from what both the
- * drivetrain and the cameras report, because it belongs to neither. So it is also corrected here, with
- * {@link #resetPose} and {@link #resetHeading}. Those move nothing, so they need no mechanism.
+ * <p>The one exception is correcting where the robot is taken to be, with {@link #resetPose} and
+ * {@link #resetHeading}. Those move nothing, so they need no mechanism.
  */
 public class RobotState {
   private static final AngularVelocity kFeedingFlywheelFloor = RPM.of(1600);
@@ -76,7 +74,6 @@ public class RobotState {
   private final IntakePivot m_intakePivot;
   private final IntakeRollers m_intakeRollers;
   private final AprilTagVision m_vision;
-  private final AprilTagVisionProcessor m_visionProcessor;
   private final PoseEstimator m_poseEstimator;
 
   private final Trigger m_inAllianceZoneTrigger;
@@ -92,10 +89,7 @@ public class RobotState {
    * Built once, by {@code Robot}. Triggers belong to whatever scope creates them, and the ones here
    * have to outlive any one opmode.
    *
-   * @param visionProcessor what the vision observations go through on their way to
-   *                        {@code poseEstimator}, which it must have been built to feed
-   * @param poseEstimator   built outside because the cameras need its heading, and so have to be built
-   *                        between it and this. Nothing else may feed or reset it
+   * @param poseEstimator where the robot is. {@code Robot} feeds it, and nothing but this may reset it
    */
   public RobotState(
       Drive drive,
@@ -106,7 +100,6 @@ public class RobotState {
       IntakePivot intakePivot,
       IntakeRollers intakeRollers,
       AprilTagVision vision,
-      AprilTagVisionProcessor visionProcessor,
       PoseEstimator poseEstimator) {
     m_drive = drive;
     m_turret = turret;
@@ -116,7 +109,6 @@ public class RobotState {
     m_intakePivot = intakePivot;
     m_intakeRollers = intakeRollers;
     m_vision = vision;
-    m_visionProcessor = visionProcessor;
     m_poseEstimator = poseEstimator;
 
     m_inAllianceZoneTrigger = new Trigger(this::inAllianceZone)
@@ -134,12 +126,11 @@ public class RobotState {
     Tunables.publish("Field", m_field2d);
   }
 
-  /** Works out where the robot is, and logs it. Call once a loop, after the mechanisms update. */
-  public void periodic() {
-    // Odometry first, so that what the cameras saw is placed against where the robot has got to.
-    m_drive.getOdometryObservations().forEach(m_poseEstimator::addOdometryObservation);
-    m_visionProcessor.process(m_vision.getLatestObservations());
-
+  /**
+   * Logs what the commands saw this loop. Call once the scheduler has run, since that is what updates
+   * the triggers.
+   */
+  public void log() {
     Time timestamp = RobotController.getMeasureTime();
     Pose2d robotPose = getRobotPose();
 
@@ -155,15 +146,13 @@ public class RobotState {
           speeds.toFieldRelative(robotPose.getRotation()));
     });
 
+    logTriggers();
+
     m_robotPoseBuffer.addSample(timestamp.in(Seconds), robotPose);
     m_field2d.setRobotPose(robotPose);
   }
 
-  /**
-   * Logs the triggers as the commands saw them this loop. Call once the scheduler has run: it is what
-   * updates them, after {@link #periodic()}.
-   */
-  public void logTriggers() {
+  private void logTriggers() {
     Logger.recordOutput("RobotState/Triggers/InAllianceZone", m_inAllianceZoneTrigger.getAsBoolean());
     Logger.recordOutput("RobotState/Triggers/IsPreparedToShoot", m_isPreparedToShootTrigger.getAsBoolean());
     Logger.recordOutput("RobotState/Triggers/IsFeeding", m_isFeedingTrigger.getAsBoolean());

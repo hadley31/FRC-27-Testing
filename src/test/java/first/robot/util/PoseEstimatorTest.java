@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Seconds;
 
+import java.util.Arrays;
 import java.util.Optional;
 
 import org.junit.jupiter.api.Test;
@@ -82,6 +83,21 @@ public class PoseEstimatorTest {
         "an observation older than every odometry sample has nothing to be replayed against");
   }
 
+  // MARK: - Wheels and cameras together
+
+  @Test
+  void theWheelsMoveTheEstimateAndTheCamerasOnlyCorrectIt() {
+    odometryAt(10.00);
+    m_estimator.addOdometryObservation(rolledForward(10.02, 1.0));
+    assertEquals(1.0, m_estimator.getEstimatedPose().getX(), 1e-9);
+
+    m_estimator.addVisionObservation(visionAt(10.02, new Pose2d(1.3, 0.0, Rotation2d.ZERO)));
+
+    double x = m_estimator.getEstimatedPose().getX();
+    assertTrue(x > 1.0 + 1e-6, "pulled towards what the camera saw, from where the wheels got to");
+    assertTrue(x < 1.3, "but not all the way");
+  }
+
   // MARK: - How much one observation is worth
 
   /**
@@ -130,6 +146,14 @@ public class PoseEstimatorTest {
         Optional.empty(),
         Optional.empty(),
         Optional.empty()));
+  }
+
+  /** The wheels having rolled straight ahead this far since the start, in metres. */
+  private static OdometryObservation rolledForward(double timestampSeconds, double distance) {
+    var wheels = new SwerveModulePosition[STOPPED.length];
+    Arrays.fill(wheels, new SwerveModulePosition(distance, Rotation2d.ZERO));
+    return new OdometryObservation(
+        Seconds.of(timestampSeconds), wheels, Optional.empty(), Optional.empty(), Optional.empty());
   }
 
   private static VisionObservation visionAt(double timestampSeconds, Pose2d pose) {
