@@ -122,9 +122,9 @@ tasks.withType(JavaCompile) {
     options.compilerArgs.add '-XDstringConcat=inline'
 }
 
-// PhotonVision has no release for WPILib 2027 beta yet. Until its vendordep is installed again, leave
-// out the code that needs it; adding vendordeps/photonlib*.json brings it all back. The factory is
-// also swapped out in Robot.createVisionFactory, which has to be changed back by hand.
+// If the PhotonVision vendordep is ever removed, as when a new WPILib comes out before PhotonVision
+// supports it, leave out the code that needs it. Robot.createVisionFactory uses that code, so it also has
+// to be changed by hand, to AprilTagCameraIOReplay::new, which reads no cameras.
 if (fileTree('vendordeps').matching { include 'photonlib*.json' }.isEmpty()) {
     sourceSets.main.java.exclude '**/vision/apriltag/photonvision/**'
     sourceSets.test.java.exclude '**/PhotonAprilTagVisionSimTest.java', '**/AprilTagSingleTagSolveTest.java'

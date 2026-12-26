@@ -51,6 +51,7 @@ import first.robot.mechanism.vision.apriltag.AprilTagVision;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionFactory;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionProcessor;
 import first.robot.mechanism.vision.apriltag.RobotHeadingSource;
+import first.robot.mechanism.vision.apriltag.photonvision.AprilTagVisionFactoryPhotonVision;
 import first.robot.mode.CompetitionAutoMode;
 import first.robot.mode.CompetitionTeleopMode;
 import first.robot.util.Constants;
@@ -170,12 +171,6 @@ public class Robot extends LoggedOpModeRobot {
    * some other way would change only the {@code REAL} line and go on being simulated by
    * PhotonVision's tooling. See {@link AprilTagVisionFactory}.
    *
-   * <p><b>Vision is currently off in every mode.</b> PhotonVision has no release for WPILib 2027 beta
-   * yet, so {@code REAL} and {@code SIM} read nothing, exactly as {@code REPLAY} does, and pose
-   * estimation runs on odometry alone. To turn it back on, install the PhotonLib vendordep, which is
-   * also what makes the build compile the {@code photonvision} package again, and restore the two
-   * factories named below.
-   *
    * @param field                   the tag layout the cameras solve against, and in simulation the
    *                                layout that gets rendered
    * @param headingSource           the robot heading single-tag solves need
@@ -186,12 +181,9 @@ public class Robot extends LoggedOpModeRobot {
       RobotHeadingSource headingSource,
       Supplier<Pose2d> groundTruthPoseSupplier) {
     return switch (Constants.RobotModeConstants.CURRENT_MODE) {
-      // TODO: AprilTagVisionFactoryPhotonVision.real(field, headingSource)
-      case REAL -> AprilTagCameraIOReplay::new;
+      case REAL -> AprilTagVisionFactoryPhotonVision.real(field, headingSource);
 
-      // TODO: AprilTagVisionFactoryPhotonVision.simulated(
-      //     field, headingSource, groundTruthPoseSupplier)
-      case SIM -> AprilTagCameraIOReplay::new;
+      case SIM -> AprilTagVisionFactoryPhotonVision.simulated(field, headingSource, groundTruthPoseSupplier);
 
       // Replay reads nothing, since the log supplies the inputs, and must not construct a real
       // camera: that would open NetworkTables subscriptions and run a coprocessor version check for
