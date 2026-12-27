@@ -90,7 +90,7 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
   @Override
   public Angle zero(Angle home) {
     PhoenixUtil.tryUntilOk(() -> m_motor.setPosition(home));
-    return Rotations.of(0);
+    return Rotations.zero();
   }
 
   /**

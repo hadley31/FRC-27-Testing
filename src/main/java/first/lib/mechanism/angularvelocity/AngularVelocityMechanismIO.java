@@ -18,8 +18,8 @@ public interface AngularVelocityMechanismIO
    */
   @AutoLog
   public static class AngularVelocityMechanismInputs {
-    public Angle currentAngle = Degrees.of(0);
-    public AngularVelocity currentAngularVelocity = RPM.of(0);
+    public Angle currentAngle = Degrees.zero();
+    public AngularVelocity currentAngularVelocity = RPM.zero();
   }
 
   public void setTargetAngularVelocity(AngularVelocity angularVelocity);
