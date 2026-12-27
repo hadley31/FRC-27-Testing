@@ -81,31 +81,31 @@ class SwerveInputStreamTest {
   void forwardDrivesABlueRobotAwayFromTheBlueWall() {
     setAlliance(AllianceStationID.BLUE_1);
 
-    assertVelocity(kFullSpeed, 0, onField(stream(1, 0, 0).getNormalDriveSupplier().get()));
-    assertVelocity(0, kFullSpeed, onField(stream(0, 1, 0).getNormalDriveSupplier().get()));
+    assertVelocity(-kFullSpeed, 0, onField(stream(1, 0, 0).getNormalDriveSupplier().get()));
+    assertVelocity(0, -kFullSpeed, onField(stream(0, 1, 0).getNormalDriveSupplier().get()));
   }
 
   @Test
   void forwardDrivesARedRobotAwayFromTheRedWall() {
     setAlliance(AllianceStationID.RED_1);
 
-    assertVelocity(-kFullSpeed, 0, onField(stream(1, 0, 0).getNormalDriveSupplier().get()));
-    assertVelocity(0, -kFullSpeed, onField(stream(0, 1, 0).getNormalDriveSupplier().get()));
+    assertVelocity(kFullSpeed, 0, onField(stream(1, 0, 0).getNormalDriveSupplier().get()));
+    assertVelocity(0, kFullSpeed, onField(stream(0, 1, 0).getNormalDriveSupplier().get()));
   }
 
   @Test
   void drivesAsBlueUntilTheAllianceIsKnown() {
-    assertVelocity(kFullSpeed, 0, onField(stream(1, 0, 0).getNormalDriveSupplier().get()));
+    assertVelocity(-kFullSpeed, 0, onField(stream(1, 0, 0).getNormalDriveSupplier().get()));
   }
 
   @Test
   void theAllianceIsReadEveryCycle() {
     var drive = stream(1, 0, 0).getNormalDriveSupplier();
-    assertVelocity(kFullSpeed, 0, onField(drive.get()));
+    assertVelocity(-kFullSpeed, 0, onField(drive.get()));
 
     // The opmode, and this stream with it, can be built before the driver station has connected.
     setAlliance(AllianceStationID.RED_1);
-    assertVelocity(-kFullSpeed, 0, onField(drive.get()));
+    assertVelocity(kFullSpeed, 0, onField(drive.get()));
   }
 
   @Test
@@ -127,6 +127,6 @@ class SwerveInputStreamTest {
 
     // Already facing the target, so nothing to correct: only the driver's translation is flipped.
     assertEquals(0.0, velocities.omega, kEpsilon);
-    assertVelocity(-kFullSpeed, 0, onField(velocities));
+    assertVelocity(kFullSpeed, 0, onField(velocities));
   }
 }

@@ -14,21 +14,30 @@ import org.wpilib.units.measure.Distance;
 
 import choreo.util.ChoreoAllianceFlipUtil.Flipper;
 
+/**
+ * Where things are on the field, in WPILib's 2027 coordinates.
+ *
+ * <p>The origin is the center of the field, at floor level. +X points at the blue alliance's wall, +Y
+ * is to the left when facing that way, and a heading of zero faces along +X. Both alliances use the
+ * same coordinates.
+ */
 public final class FieldConstants {
   public static final Field FIELD = Fields.DEFAULT_FIELD.loadField();
   public static final Distance FIELD_LENGTH = Meters.of(FIELD.getFieldLength());
   public static final Distance FIELD_WIDTH = Meters.of(FIELD.getFieldWidth());
 
-  private static final Translation3d HUB_POSITION = new Translation3d(
-      4.6256194,
-      FIELD_WIDTH.in(Meters) / 2.0,
+  private static final double HUB_DISTANCE_FROM_ALLIANCE_WALL_METERS = 4.6256194;
+  private static final Translation3d BLUE_HUB_POSITION = new Translation3d(
+      FIELD_LENGTH.in(Meters) / 2.0 - HUB_DISTANCE_FROM_ALLIANCE_WALL_METERS,
+      0.0,
       1.8);
 
   private FieldConstants() {
   }
 
+  /** This alliance's own hub. Blue until the driver station says otherwise. */
   public static Translation3d getHubPosition3d() {
-    return Flipper.FRC_CURRENT.flip(HUB_POSITION);
+    return isRedAlliance() ? Flipper.FRC_CURRENT.flip(BLUE_HUB_POSITION) : BLUE_HUB_POSITION;
   }
 
   public static Translation2d getHubPosition2d() {
@@ -38,14 +47,17 @@ public final class FieldConstants {
   /**
    * The heading that points straight away from this alliance's own drivers.
    *
-   * <p>Field coordinates are measured from the blue corner for both alliances, and the two sets of
-   * drivers face each other across the field, so what is forward to a red driver is backward in field
-   * coordinates. Blue until the driver station says otherwise, like everything else that has to pick.
+   * <p>Field coordinates are the same for both alliances, and the two sets of drivers face each other
+   * across the field. +X points at the blue wall, so a red driver looks along it and a blue driver
+   * looks against it. Blue until the driver station says otherwise, like everything else that has to
+   * pick.
    */
   public static Rotation2d getAllianceForward() {
-    return MatchState.getAlliance().orElse(Alliance.BLUE) == Alliance.RED
-        ? Rotation2d.PI
-        : Rotation2d.ZERO;
+    return isRedAlliance() ? Rotation2d.ZERO : Rotation2d.PI;
+  }
+
+  private static boolean isRedAlliance() {
+    return MatchState.getAlliance().orElse(Alliance.BLUE) == Alliance.RED;
   }
 
   /**
@@ -71,10 +83,14 @@ public final class FieldConstants {
     double halfExtentX = (length * cos + width * sin) / 2.0;
     double halfExtentY = (length * sin + width * cos) / 2.0;
 
+    // How far the robot's center can get from the field's before a corner of it touches a wall.
+    double maxX = FIELD_LENGTH.in(Meters) / 2.0 - halfExtentX;
+    double maxY = FIELD_WIDTH.in(Meters) / 2.0 - halfExtentY;
+
     return new Pose2d(
         new Translation2d(
-            Math.clamp(pose.getX(), halfExtentX, FIELD_LENGTH.in(Meters) - halfExtentX),
-            Math.clamp(pose.getY(), halfExtentY, FIELD_WIDTH.in(Meters) - halfExtentY)),
+            Math.clamp(pose.getX(), -maxX, maxX),
+            Math.clamp(pose.getY(), -maxY, maxY)),
         rotation);
   }
 }

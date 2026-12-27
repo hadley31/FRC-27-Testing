@@ -24,8 +24,8 @@ import first.robot.util.Tuning;
 /** Pins when fuel is let into the shooter, and what the turret does while nobody is shooting. */
 class RobotCommandFactoryTest {
   /** Either side of the hub, so that the turret has a long way to go between them. */
-  private static final Pose2d kLeftOfHub = new Pose2d(3.0, 7.0, Rotation2d.ZERO);
-  private static final Pose2d kRightOfHub = new Pose2d(3.0, 1.0, Rotation2d.ZERO);
+  private static final Pose2d kLeftOfHub = new Pose2d(5.3, -3.0, Rotation2d.PI);
+  private static final Pose2d kRightOfHub = new Pose2d(5.3, 3.0, Rotation2d.PI);
 
   private final Scheduler m_scheduler = Scheduler.getDefault();
   private FakeRobot m_robot;

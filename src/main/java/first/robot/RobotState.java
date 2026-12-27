@@ -342,13 +342,13 @@ public class RobotState {
     return m_inAllianceZoneTrigger;
   }
 
-  /** Whether the robot is on its own side of the hub. */
+  /** Whether the robot is between its own hub and its own drivers. The blue wall is at +X. */
   public boolean inAllianceZone() {
     double hubX = FieldConstants.getHubPosition3d().getX();
     double robotX = getRobotPose().getX();
 
     return MatchState.getAlliance().orElse(Alliance.BLUE) == Alliance.BLUE
-        ? robotX < hubX
-        : robotX > hubX;
+        ? robotX > hubX
+        : robotX < hubX;
   }
 }

@@ -5,10 +5,9 @@ package choreo.util;
 import static choreo.util.FieldDimensions.FIELD_LENGTH;
 import static choreo.util.FieldDimensions.FIELD_WIDTH;
 
-import choreo.trajectory.DifferentialSample;
-import choreo.trajectory.SwerveSample;
 import java.util.Optional;
 import java.util.function.Supplier;
+
 import org.wpilib.driverstation.Alliance;
 import org.wpilib.driverstation.MatchState;
 import org.wpilib.math.geometry.Pose2d;
@@ -17,6 +16,9 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
+
+import choreo.trajectory.DifferentialSample;
+import choreo.trajectory.SwerveSample;
 
 /**
  * A utility to standardize flipping of coordinate data based on the current alliance across
@@ -32,7 +34,8 @@ public class ChoreoAllianceFlipUtil {
   /** The flipper to use for flipping coordinates. */
   public abstract static class Flipper {
     /** Constructs a flipper. */
-    protected Flipper() {}
+    protected Flipper() {
+    }
 
     /**
      * X becomes fieldLength - x, leaves the y coordinate unchanged, and heading becomes PI -
@@ -75,19 +78,19 @@ public class ChoreoAllianceFlipUtil {
             // Mirrored
             // -FR, -FL, -BR, -BL
             new double[] {
-              -sample.moduleForcesX()[1],
-              -sample.moduleForcesX()[0],
-              -sample.moduleForcesX()[3],
-              -sample.moduleForcesX()[2]
+                -sample.moduleForcesX()[1],
+                -sample.moduleForcesX()[0],
+                -sample.moduleForcesX()[3],
+                -sample.moduleForcesX()[2]
             },
             // FL, FR, BL, BR
             // Mirrored
             // FR, FL, BR, BL
             new double[] {
-              sample.moduleForcesY()[1],
-              sample.moduleForcesY()[0],
-              sample.moduleForcesY()[3],
-              sample.moduleForcesY()[2]
+                sample.moduleForcesY()[1],
+                sample.moduleForcesY()[0],
+                sample.moduleForcesY()[3],
+                sample.moduleForcesY()[2]
             });
       }
 
@@ -162,19 +165,19 @@ public class ChoreoAllianceFlipUtil {
             // Mirrored
             // FR, FL, BR, BL
             new double[] {
-              sample.moduleForcesX()[1],
-              sample.moduleForcesX()[0],
-              sample.moduleForcesX()[3],
-              sample.moduleForcesX()[2]
+                sample.moduleForcesX()[1],
+                sample.moduleForcesX()[0],
+                sample.moduleForcesX()[3],
+                sample.moduleForcesX()[2]
             },
             // FL, FR, BL, BR
             // Mirrored
             // -FR, -FL, -BR, -BL
             new double[] {
-              -sample.moduleForcesY()[1],
-              -sample.moduleForcesY()[0],
-              -sample.moduleForcesY()[3],
-              -sample.moduleForcesY()[2]
+                -sample.moduleForcesY()[1],
+                -sample.moduleForcesY()[0],
+                -sample.moduleForcesY()[3],
+                -sample.moduleForcesY()[2]
             });
       }
 
@@ -250,16 +253,16 @@ public class ChoreoAllianceFlipUtil {
             -sample.ay,
             sample.alpha,
             new double[] {
-              -sample.moduleForcesX()[0],
-              -sample.moduleForcesX()[1],
-              -sample.moduleForcesX()[2],
-              -sample.moduleForcesX()[3]
+                -sample.moduleForcesX()[0],
+                -sample.moduleForcesX()[1],
+                -sample.moduleForcesX()[2],
+                -sample.moduleForcesX()[3]
             },
             new double[] {
-              -sample.moduleForcesY()[0],
-              -sample.moduleForcesY()[1],
-              -sample.moduleForcesY()[2],
-              -sample.moduleForcesY()[3]
+                -sample.moduleForcesY()[0],
+                -sample.moduleForcesY()[1],
+                -sample.moduleForcesY()[2],
+                -sample.moduleForcesY()[3]
             });
       }
 
@@ -279,8 +282,7 @@ public class ChoreoAllianceFlipUtil {
             sample.fl,
             sample.fr);
       }
-    }
-    ;
+    };
 
     /**
      * Creates a new rotated flipper around the center of the field. This is intended for
@@ -428,8 +430,23 @@ public class ChoreoAllianceFlipUtil {
       return new Pose3d(flip(pose.getTranslation()), flip(pose.getRotation()));
     }
 
-    /** The default flipper for the current FRC year. */
-    public static Flipper FRC_CURRENT = rotatedAround(FIELD_LENGTH, FIELD_WIDTH);
+    /**
+     * The default flipper for the current FRC year.
+     *
+     * <p>Field coordinates are measured from the center of the field, so turning a point around the
+     * center only negates it. That is what a field with no length or width gives: each pair of
+     * opposite points adds up to zero.
+     */
+    public static Flipper FRC_CURRENT = rotatedAround(0.0, 0.0);
+
+    /**
+     * Turns coordinates measured from the blue alliance's corner, with +X toward the red wall, into
+     * coordinates measured from the center of the field, with +X toward the blue wall.
+     *
+     * <p>Choreo still draws and saves paths in the first system, and WPILib has used the second since
+     * 2027. The two are half a turn apart, and the corner is half a field away from the center.
+     */
+    public static final Flipper BLUE_CORNER_TO_CENTER = rotatedAround(FIELD_LENGTH / 2.0, FIELD_WIDTH / 2.0);
   }
 
   private static Flipper activeAllianceFlip;
@@ -442,7 +459,8 @@ public class ChoreoAllianceFlipUtil {
   }
 
   /** Default constructor. */
-  private ChoreoAllianceFlipUtil() {}
+  private ChoreoAllianceFlipUtil() {
+  }
 
   /**
    * Get the flipper that is currently active for alliance-based flipping. It's recommended not to
@@ -636,10 +654,9 @@ public class ChoreoAllianceFlipUtil {
     }
     Optional<Pose2d> flippedPose = poseOpt.map(ChoreoAllianceFlipUtil::flip);
 
-    return () ->
-        doFlip
-            ? allianceOpt.get().flatMap(ally -> ally == Alliance.RED ? flippedPose : poseOpt)
-            : poseOpt;
+    return () -> doFlip
+        ? allianceOpt.get().flatMap(ally -> ally == Alliance.RED ? flippedPose : poseOpt)
+        : poseOpt;
   }
 
   /**
@@ -662,11 +679,10 @@ public class ChoreoAllianceFlipUtil {
     }
     Optional<Translation2d> flippedTranslation = translationOpt.map(ChoreoAllianceFlipUtil::flip);
 
-    return () ->
-        doFlip
-            ? allianceOpt
-                .get()
-                .flatMap(ally -> ally == Alliance.RED ? flippedTranslation : translationOpt)
-            : translationOpt;
+    return () -> doFlip
+        ? allianceOpt
+            .get()
+            .flatMap(ally -> ally == Alliance.RED ? flippedTranslation : translationOpt)
+        : translationOpt;
   }
 }

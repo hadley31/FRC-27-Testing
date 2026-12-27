@@ -122,7 +122,7 @@ public class SwerveInputStream {
    * <p>The sticks are driver-relative -- pushing away from the driver station drives away from it
    * whichever way the robot happens to be facing -- and {@code Drive.drive} takes robot-relative
    * velocities. What has to be rotated out is therefore the robot's heading as the driver sees it,
-   * which is not its heading on the field: a red driver looks down the field the other way. The
+   * which is not its heading on the field: a blue driver looks down the field the other way. The
    * rotation rate is the same number in every one of these frames and passes through untouched.
    *
    * @param robotPose passed in rather than fetched, so the translation is rotated by the same

@@ -12,6 +12,7 @@ import choreo.trajectory.Trajectory;
 import choreo.trajectory.TrajectorySample;
 import choreo.util.ChoreoAlert;
 import choreo.util.ChoreoAlert.*;
+import choreo.util.ChoreoAllianceFlipUtil.Flipper;
 import choreo.util.TrajSchemaVersion;
 import com.google.gson.Gson;
 import com.google.gson.GsonBuilder;
@@ -175,14 +176,20 @@ public final class Choreo {
       HAL.reportUsage("ChoreoTrajectory", 1, "Swerve");
 
       SwerveSample[] samples = GSON.fromJson(trajectoryObj.get("samples"), SwerveSample[].class);
-      return new Trajectory<SwerveSample>(name, List.of(samples), List.of(splits), List.of(events));
+      // The file is measured from the blue corner. Everything past this point is measured from the
+      // center of the field, like the rest of the robot. Take this out once Choreo saves it that way.
+      List<SwerveSample> converted =
+          Arrays.stream(samples).map(Flipper.BLUE_CORNER_TO_CENTER::flip).toList();
+      return new Trajectory<SwerveSample>(name, converted, List.of(splits), List.of(events));
     } else if (sampleType.equals("Differential")) {
       HAL.reportUsage("ChoreoTrajectory", 2, "Differential");
 
       DifferentialSample[] sampleArray =
           GSON.fromJson(trajectoryObj.get("samples"), DifferentialSample[].class);
+      List<DifferentialSample> converted =
+          Arrays.stream(sampleArray).map(Flipper.BLUE_CORNER_TO_CENTER::flip).toList();
       return new Trajectory<DifferentialSample>(
-          name, List.of(sampleArray), List.of(splits), List.of(events));
+          name, converted, List.of(splits), List.of(events));
     } else {
       throw new RuntimeException("Unknown drive type: " + sampleType);
     }

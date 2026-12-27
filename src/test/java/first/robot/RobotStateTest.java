@@ -11,6 +11,7 @@ import static org.wpilib.units.Units.Seconds;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.stream.IntStream;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -193,16 +194,86 @@ class RobotStateTest {
   @Test
   void fieldBoundsClampKeepsTheRobotFootprintInside() {
     // Guards the geometry that moved from PoseEstimator into FieldConstants.
-    var clamped = FieldConstants.clampToFieldBounds(
-        new Pose2d(-5.0, -5.0, Rotation2d.ZERO),
+    double maxX = (FieldConstants.FIELD_LENGTH.in(Meters)
+        - RobotGeometryConstants.kRobotLengthWithBumpers.in(Meters)) / 2.0;
+    double maxY = (FieldConstants.FIELD_WIDTH.in(Meters)
+        - RobotGeometryConstants.kRobotWidthWithBumpers.in(Meters)) / 2.0;
+
+    assertEquals(new Translation2d(-maxX, -maxY), clamped(-20.0, -20.0));
+    assertEquals(new Translation2d(maxX, maxY), clamped(20.0, 20.0));
+
+    // The origin is the middle of the field, so half the poses on it are negative and all of them stay.
+    assertEquals(new Translation2d(-5.0, -2.0), clamped(-5.0, -2.0));
+  }
+
+  private static Translation2d clamped(double x, double y) {
+    return FieldConstants.clampToFieldBounds(
+        new Pose2d(x, y, Rotation2d.ZERO),
         RobotGeometryConstants.kRobotLengthWithBumpers,
-        RobotGeometryConstants.kRobotWidthWithBumpers);
+        RobotGeometryConstants.kRobotWidthWithBumpers).getTranslation();
+  }
 
-    double halfLength = RobotGeometryConstants.kRobotLengthWithBumpers.in(Meters) / 2.0;
-    double halfWidth = RobotGeometryConstants.kRobotWidthWithBumpers.in(Meters) / 2.0;
+  // MARK: - Alliance
 
-    assertEquals(halfLength, clamped.getX(), kEpsilon);
-    assertEquals(halfWidth, clamped.getY(), kEpsilon);
+  /** The tags on each hub, from the field layout the cameras solve against. */
+  private static final int[] kRedHubTags = {2, 3, 4, 5, 8, 9, 10, 11};
+  private static final int[] kBlueHubTags = {18, 19, 20, 21, 24, 25, 26, 27};
+
+  @Test
+  void theHubIsWhereTheFieldLayoutPutsItsTags() {
+    try {
+      setAlliance(AllianceStationID.BLUE_1);
+      assertHubIsAmong(kBlueHubTags);
+
+      setAlliance(AllianceStationID.RED_1);
+      assertHubIsAmong(kRedHubTags);
+    } finally {
+      setAlliance(AllianceStationID.UNKNOWN);
+    }
+  }
+
+  /** The tags sit in pairs on opposite faces of the hub, so the middle of them is the middle of it. */
+  private static void assertHubIsAmong(int[] tags) {
+    var x = IntStream.of(tags).mapToDouble(RobotStateTest::tagX).summaryStatistics();
+    var y = IntStream.of(tags).mapToDouble(RobotStateTest::tagY).summaryStatistics();
+
+    assertEquals((x.getMin() + x.getMax()) / 2.0, FieldConstants.getHubPosition2d().getX(), 0.01);
+    assertEquals((y.getMin() + y.getMax()) / 2.0, FieldConstants.getHubPosition2d().getY(), 0.01);
+  }
+
+  private static double tagX(int id) {
+    return FieldConstants.FIELD.getTagPose(id).orElseThrow().getX();
+  }
+
+  private static double tagY(int id) {
+    return FieldConstants.FIELD.getTagPose(id).orElseThrow().getY();
+  }
+
+  @Test
+  void theAllianceZoneIsBetweenTheHubAndItsOwnDrivers() {
+    var state = newState();
+    double nearBlueWall = 6.0;
+    double middleOfTheField = 0.0;
+    double nearRedWall = -6.0;
+
+    try {
+      setAlliance(AllianceStationID.BLUE_1);
+      assertTrue(inAllianceZoneAt(state, nearBlueWall));
+      assertFalse(inAllianceZoneAt(state, middleOfTheField));
+      assertFalse(inAllianceZoneAt(state, nearRedWall));
+
+      setAlliance(AllianceStationID.RED_1);
+      assertFalse(inAllianceZoneAt(state, nearBlueWall));
+      assertFalse(inAllianceZoneAt(state, middleOfTheField));
+      assertTrue(inAllianceZoneAt(state, nearRedWall));
+    } finally {
+      setAlliance(AllianceStationID.UNKNOWN);
+    }
+  }
+
+  private static boolean inAllianceZoneAt(RobotState state, double x) {
+    state.resetPose(new Pose2d(x, 0.0, Rotation2d.ZERO));
+    return state.inAllianceZone();
   }
 
   // MARK: - Pose
@@ -238,11 +309,11 @@ class RobotStateTest {
     try {
       setAlliance(AllianceStationID.RED_1);
       state.resetHeading();
-      assertEquals(new Pose2d(5.0, 4.0, Rotation2d.PI), state.getRobotPose());
+      assertEquals(new Pose2d(5.0, 4.0, Rotation2d.ZERO), state.getRobotPose());
 
       setAlliance(AllianceStationID.BLUE_1);
       state.resetHeading();
-      assertEquals(new Pose2d(5.0, 4.0, Rotation2d.ZERO), state.getRobotPose());
+      assertEquals(new Pose2d(5.0, 4.0, Rotation2d.PI), state.getRobotPose());
     } finally {
       setAlliance(AllianceStationID.UNKNOWN);
     }
