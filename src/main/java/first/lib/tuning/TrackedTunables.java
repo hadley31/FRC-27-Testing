@@ -82,8 +82,7 @@ public final class TrackedTunables {
    * Published as an NT topic property, which is what the server goes by when it decides what to save
    * to {@code networktables.json}.
    */
-  private static final TunableConfig kPersistent =
-      TunableConfig.of(TunableOption.property("persistent", "true"));
+  private static final TunableConfig kPersistent = TunableConfig.of(TunableOption.property("persistent", "true"));
 
   /**
    * Medium, not low: the whole point is to be noticed, and a blue "i" reads as "informational,
@@ -136,8 +135,7 @@ public final class TrackedTunables {
    * @param codeDefault the value used until something is saved on the robot
    */
   public static TunableDouble addPersistentDouble(String name, double codeDefault) {
-    TunableDouble tunable =
-        TunableDouble.createConfig(restore(name, codeDefault), kPersistent);
+    TunableDouble tunable = TunableDouble.createConfig(restore(name, codeDefault), kPersistent);
     declare(name, tunable, tunable::get, codeDefault, true);
     return tunable;
   }
@@ -164,8 +162,7 @@ public final class TrackedTunables {
   public static <M extends Measure<?>> Tunable<M> addPersistentMeasure(String name, M codeDefault) {
     // A unit gives back a measure of its own dimension, but is not declared precisely enough to say so.
     @SuppressWarnings("unchecked")
-    M restored =
-        (M) codeDefault.unit().ofBaseUnits(restore(name, codeDefault.baseUnitMagnitude()));
+    M restored = (M) codeDefault.unit().ofBaseUnits(restore(name, codeDefault.baseUnitMagnitude()));
     Tunable<M> tunable = Tunable.createConfig(restored, kPersistent);
     declare(name, tunable, tunable::get, codeDefault, true);
     return tunable;
@@ -200,15 +197,13 @@ public final class TrackedTunables {
         name,
         codeDefault.clone(),
         path -> {
-          try (var saved =
-              NetworkTableInstance.getDefault().getDoubleArrayTopic(path).subscribe(codeDefault)) {
+          try (var saved = NetworkTableInstance.getDefault().getDoubleArrayTopic(path).subscribe(codeDefault)) {
             return saved.get();
           }
         },
         LogTable::put,
         LogTable::get);
-    Tunable<double[]> tunable =
-        Tunable.createConfig(restored, kPersistent.withOnTune(onTune));
+    Tunable<double[]> tunable = Tunable.createConfig(restored, kPersistent.withOnTune(onTune));
     publish(name, tunable);
     return tunable;
   }
@@ -348,8 +343,7 @@ public final class TrackedTunables {
         name,
         codeDefault,
         path -> {
-          try (var saved =
-              NetworkTableInstance.getDefault().getDoubleTopic(path).subscribe(codeDefault)) {
+          try (var saved = NetworkTableInstance.getDefault().getDoubleTopic(path).subscribe(codeDefault)) {
             return saved.get();
           }
         },
