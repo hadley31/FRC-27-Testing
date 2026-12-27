@@ -24,14 +24,14 @@ public interface PositionMechanismIO
    */
   @AutoLog
   public static class PositionMechanismInputs {
-    public Distance currentPosition = Inches.of(0);
-    public LinearVelocity currentVelocity = InchesPerSecond.of(0);
+    public Distance currentPosition = Inches.zero();
+    public LinearVelocity currentVelocity = InchesPerSecond.zero();
   }
 
   public void setTargetPosition(Distance position);
 
   @Override
   public default Distance zero() {
-    return zero(Inches.of(0));
+    return zero(Inches.zero());
   }
 }

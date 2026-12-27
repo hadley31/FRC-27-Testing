@@ -32,6 +32,6 @@ public interface AngleMechanismIO
 
   @Override
   public default Angle zero() {
-    return zero(Degrees.of(0));
+    return zero(Degrees.zero());
   }
 }

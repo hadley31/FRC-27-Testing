@@ -108,7 +108,7 @@ public class TalonFXPositionMechanismIO implements PositionMechanismIO {
   @Override
   public Distance zero(Distance home) {
     PhoenixUtil.tryUntilOk(() -> m_motor.setPosition(home.in(Meters) / m_metersPerRotation));
-    return Meters.of(0);
+    return Meters.zero();
   }
 
   /**
