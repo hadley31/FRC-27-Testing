@@ -13,15 +13,24 @@ import org.wpilib.units.Measure;
 public interface ZeroableMechanismIO<I extends LoggableInputs, U extends Measure<?>>
     extends G3MechanismIO<I> {
   /**
-   * Takes the mechanism's current raw reading as its new zero, and answers with the offset that does
-   * it so the mechanism can store it.
+   * Takes the mechanism to be at {@code home} right now, and answers with the offset that makes it read
+   * so, for the mechanism to store.
    *
    * <p>The IO works this out rather than being told, because it is the only thing that knows the raw
    * reading -- and because the alternative, adding the mechanism's reported position to the offset
    * last stored, reads a value that refreshes once a loop and so would be wrong for any zero landing
    * in the same cycle as the one before it.
    *
-   * @return the raw reading just taken as zero, in the same terms {@link #setZeroOffset} expects
+   * @param home what the mechanism should read where it is now. Zero for one that can be put there, and
+   *     somewhere it can reach for one that cannot
+   * @return the raw reading that now counts as zero, in the same terms {@link #setZeroOffset} expects
+   */
+  public U zero(U home);
+
+  /**
+   * Takes the mechanism to be at zero right now: {@link #zero(Measure)} with a home of zero.
+   *
+   * @return the raw reading that now counts as zero, in the same terms {@link #setZeroOffset} expects
    */
   public U zero();
 
@@ -39,7 +48,8 @@ public interface ZeroableMechanismIO<I extends LoggableInputs, U extends Measure
    * writing a CANcoder magnet offset, seeding an encoder -- without anything above it moving.
    *
    * <p>This is the way a stored offset gets back in: {@code ZeroableMechanism} calls it when the
-   * mechanism is built, so a zero found yesterday is in force before the first loop.
+   * mechanism is built, so a zero found yesterday is in force before the first loop. An IO whose sensor
+   * forgets where it is when it loses power has no use for one, and ignores it.
    *
    * @param offset the raw reading the mechanism gives when it is physically at zero
    */

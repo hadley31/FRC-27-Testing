@@ -29,4 +29,9 @@ public interface PositionMechanismIO
   }
 
   public void setTargetPosition(Distance position);
+
+  @Override
+  public default Distance zero() {
+    return zero(Inches.of(0));
+  }
 }

@@ -29,4 +29,9 @@ public interface AngleMechanismIO
   }
 
   public void setTargetAngle(Angle angle);
+
+  @Override
+  public default Angle zero() {
+    return zero(Degrees.of(0));
+  }
 }

@@ -1,5 +1,8 @@
 package first.lib.mechanism.angularvelocity;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
 
@@ -7,13 +10,12 @@ import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
-import com.ctre.phoenix6.controls.Follower;
 import com.ctre.phoenix6.controls.VelocityTorqueCurrentFOC;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 
-import first.lib.util.PhoenixUtil;
 import first.lib.mechanism.Gains;
+import first.lib.util.PhoenixUtil;
 
 public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechanismIO {
   private final TalonFX m_motor;
@@ -23,6 +25,9 @@ public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechani
 
   /** Everything the motor was told about the mechanism. */
   private final TalonFXConfiguration m_config;
+
+  /** Held so the followers live as long as this does. Nothing else reads them. */
+  private final List<TalonFX> m_followers = new ArrayList<>();
 
   /**
    * @param config how the mechanism is geared and limited. Required rather than optional, because a
@@ -40,16 +45,14 @@ public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechani
 
   /**
    * Adds a second motor driving the same mechanism, which does whatever this one does from here on.
+   * {@link PhoenixUtil#createFollower} says how it is configured.
    *
    * @param port the second motor's CAN id, on the same bus as the first
    * @param alignment whether it is mounted the same way round as the first or facing it
    * @return this, so the motor can be added where the IO is built
    */
   public TalonFXAngularVelocityMechanismIO withFollower(int port, MotorAlignmentValue alignment) {
-    var follower = new TalonFX(port, m_motor.getNetwork());
-    PhoenixUtil.tryUntilOk(() -> follower.getConfigurator().apply(m_config));
-    PhoenixUtil.tryUntilOk(
-        () -> follower.setControl(new Follower(m_motor.getDeviceID(), alignment)));
+    m_followers.add(PhoenixUtil.createFollower(m_motor, port, alignment, m_config));
     return this;
   }
 

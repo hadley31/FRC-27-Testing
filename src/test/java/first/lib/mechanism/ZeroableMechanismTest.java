@@ -28,8 +28,7 @@ import first.lib.tuning.TunableServer;
  */
 class ZeroableMechanismTest {
   /**
-   * An IO over an imaginary absolute sensor, applying the offset the way
-   * {@code TalonFXAngleMechanismIO} does.
+   * An IO over an imaginary absolute sensor, applying the offset in software.
    */
   private static final class FakeAngleIO implements AngleMechanismIO {
     private Angle m_raw = Degrees.of(0);
@@ -47,8 +46,8 @@ class ZeroableMechanismTest {
     }
 
     @Override
-    public Angle zero() {
-      m_offset = m_raw;
+    public Angle zero(Angle home) {
+      m_offset = m_raw.minus(home);
       return m_offset;
     }
 
@@ -86,6 +85,22 @@ class ZeroableMechanismTest {
   private static final class OtherArm extends AngleMechanism<FakeAngleIO> {
     OtherArm() {
       super(new FakeAngleIO());
+    }
+  }
+
+  /** Travels between 10 and 30 degrees, so it can never be put at zero. */
+  private static final class ShortArm extends AngleMechanism<FakeAngleIO> {
+    ShortArm() {
+      super(new FakeAngleIO());
+    }
+
+    @Override
+    protected Angle getHomeMeasurement() {
+      return Degrees.of(10);
+    }
+
+    void readInputs() {
+      getIO().updateInputs(getInputs());
     }
   }
 
@@ -180,6 +195,26 @@ class ZeroableMechanismTest {
 
     assertEquals(7.5, arm.getIO().m_offset.in(Degrees), 1e-9);
     assertEquals(0.0, arm.getCurrentMeasurement().in(Degrees), 1e-9);
+  }
+
+  @Test
+  void aMechanismThatCannotReachZeroIsZeroedAtItsHome() {
+    var before = new ShortArm();
+    before.getIO().m_raw = Degrees.of(45);
+    before.readInputs();
+    before.zero();
+    before.readInputs();
+
+    assertEquals(10.0, before.getCurrentMeasurement().in(Degrees), 1e-9);
+    // The offset is still where zero is, not where home is, so that it means the same for everything.
+    assertEquals(35.0, before.getZeroOffset().get().in(Degrees), 1e-9);
+
+    s_server.update();
+    s_server.reboot();
+    var arm = new ShortArm();
+    arm.getIO().m_raw = Degrees.of(55);
+    arm.readInputs();
+    assertEquals(20.0, arm.getCurrentMeasurement().in(Degrees), 1e-9);
   }
 
   @Test

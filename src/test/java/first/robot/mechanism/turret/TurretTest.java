@@ -31,7 +31,7 @@ class TurretTest {
     }
 
     @Override
-    public Angle zero() {
+    public Angle zero(Angle home) {
       return Degrees.zero();
     }
 

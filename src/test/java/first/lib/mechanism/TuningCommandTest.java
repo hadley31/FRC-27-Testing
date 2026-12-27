@@ -52,7 +52,7 @@ class TuningCommandTest {
     }
 
     @Override
-    public Angle zero() {
+    public Angle zero(Angle home) {
       return Degrees.of(0);
     }
 

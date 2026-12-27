@@ -5,13 +5,24 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Rotations;
 
+import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.hal.HAL;
+import org.wpilib.units.measure.Angle;
 
 import com.ctre.phoenix6.CANBus;
+import com.ctre.phoenix6.configs.CANcoderConfiguration;
 import com.ctre.phoenix6.configs.MagnetSensorConfigs;
+import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.hardware.CANcoder;
+import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.signals.FeedbackSensorSourceValue;
+import com.ctre.phoenix6.signals.GravityTypeValue;
+import com.ctre.phoenix6.signals.SensorDirectionValue;
+
+import first.lib.mechanism.Gains;
 
 /**
  * Covers the two sign conversions in this IO, against a simulated CANcoder.
@@ -34,15 +45,79 @@ class TalonFXFusedCANcoderAngleMechanismIOTest {
    */
   private static final double kMagnetOffsetResolution = 1.0 / 4096.0;
 
+  private static final double kRotorToSensorRatio = 25.0;
+
+  /** The motor reports its angle in steps of 1/4096 of a rotation, which is just under this. */
+  private static final double kReadingToleranceDegrees = 0.1;
+
+  private static TalonFX s_motor;
+  private static CANcoder s_encoder;
+
+  /** Separate handles, so that assertions go to the devices and not to the IO's copies. */
   @BeforeAll
-  static void initHal() {
+  static void openDevices() {
     // Phoenix needs the HAL up before it will bring its simulated CAN bus up.
     HAL.initialize();
+    s_motor = new TalonFX(kMotorId, kBus);
+    s_encoder = new CANcoder(kEncoderId, kBus);
+  }
+
+  @AfterAll
+  static void closeDevices() {
+    s_motor.close();
+    s_encoder.close();
+  }
+
+  /** The tests share one sensor, and both its offset and its count of turns outlive an IO. */
+  @BeforeEach
+  void startFresh() {
+    turnTo(Rotations.of(0));
+    s_encoder.getConfigurator().apply(new CANcoderConfiguration());
+    s_encoder.setPosition(0);
+  }
+
+  private static TalonFXConfiguration geared(double sensorToMechanismRatio) {
+    var config = new TalonFXConfiguration();
+    config.Feedback
+        .withRotorToSensorRatio(kRotorToSensorRatio)
+        .withSensorToMechanismRatio(sensorToMechanismRatio);
+    return config;
+  }
+
+  private static TalonFXFusedCANcoderAngleMechanismIO ioWith(TalonFXConfiguration motorConfig) {
+    return new TalonFXFusedCANcoderAngleMechanismIO(
+        kMotorId, kEncoderId, kBus, motorConfig, new CANcoderConfiguration());
+  }
+
+  private static TalonFXConfiguration motorConfigOnTheDevice() {
+    var config = new TalonFXConfiguration();
+    s_motor.getConfigurator().refresh(config);
+    return config;
+  }
+
+  /** Turns the simulated motor and CANcoder, for a CANcoder on the mechanism itself. */
+  private static void turnTo(Angle angle) {
+    s_encoder.getSimState().setRawPosition(angle.in(Rotations));
+    s_motor.getSimState().setRawRotorPosition(angle.in(Rotations) * kRotorToSensorRatio);
+  }
+
+  /** Waits for the motor's reading to catch up with where the simulation put it. */
+  private static void assertReads(TalonFXFusedCANcoderAngleMechanismIO io, Angle expected)
+      throws InterruptedException {
+    var inputs = new AngleMechanismInputsAutoLogged();
+    for (int i = 0; i < 100; i++) {
+      io.updateInputs(inputs);
+      if (inputs.currentAngle.isNear(expected, Degrees.of(kReadingToleranceDegrees))) {
+        break;
+      }
+      Thread.sleep(10);
+    }
+    assertEquals(expected.in(Degrees), inputs.currentAngle.in(Degrees), kReadingToleranceDegrees);
   }
 
   @Test
   void aStoredOffsetIsWrittenToTheMagnetWithTheSignTheSensorExpects() {
-    var io = new TalonFXFusedCANcoderAngleMechanismIO(kMotorId, kEncoderId, kBus, 25.0, 1.0);
+    var io = ioWith(geared(1.0));
 
     io.setZeroOffset(Degrees.of(10));
 
@@ -56,7 +131,7 @@ class TalonFXFusedCANcoderAngleMechanismIOTest {
 
   @Test
   void theRatioScalesTheOffsetIntoTheSensorsOwnRotations() {
-    var io = new TalonFXFusedCANcoderAngleMechanismIO(kMotorId, kEncoderId, kBus, 25.0, 2.0);
+    var io = ioWith(geared(2.0));
 
     // Two sensor rotations per mechanism rotation, so a mechanism angle is twice as many sensor
     // rotations -- the conversion MagnetOffset is written in.
@@ -70,10 +145,13 @@ class TalonFXFusedCANcoderAngleMechanismIOTest {
   }
 
   @Test
-  void zeroingAMechanismAlreadyReadingZeroLeavesTheOffsetWhereItIs() {
-    var io = new TalonFXFusedCANcoderAngleMechanismIO(kMotorId, kEncoderId, kBus, 25.0, 1.0);
+  void zeroingAMechanismAlreadyReadingZeroLeavesTheOffsetWhereItIs() throws InterruptedException {
+    var io = ioWith(geared(1.0));
 
     io.setZeroOffset(Degrees.of(10));
+
+    turnTo(Degrees.of(10));
+    assertReads(io, Degrees.of(0));
 
     // The simulated mechanism sits at zero, so there is nothing to correct and zero() must be a
     // fixed point. That makes this a test of both conversions at once: it only comes back as 10 if
@@ -83,13 +161,13 @@ class TalonFXFusedCANcoderAngleMechanismIOTest {
     assertEquals(
         10.0,
         offset.in(Degrees),
-        kMagnetOffsetResolution * 360.0,
+        kReadingToleranceDegrees,
         "zeroing a mechanism that already reads zero should not move the frame");
   }
 
   @Test
   void aNegativeOffsetTrimsTheOtherWay() {
-    var io = new TalonFXFusedCANcoderAngleMechanismIO(kMotorId, kEncoderId, kBus, 25.0, 1.0);
+    var io = ioWith(geared(1.0));
 
     io.setZeroOffset(Degrees.of(-7.5));
 
@@ -100,13 +178,115 @@ class TalonFXFusedCANcoderAngleMechanismIOTest {
         Degrees.of(7.5).in(Rotations), magnetOffsetOnTheDevice(), kMagnetOffsetResolution);
   }
 
-  /**
-   * The magnet offset as the device holds it, read through a separate handle to the same CANcoder so
-   * the assertion goes to the hardware rather than to anything the IO kept.
-   */
-  private static double magnetOffsetOnTheDevice() {
+  @Test
+  void zeroingWorksWhenTheOffsetGoesPastARotation() throws InterruptedException {
+    var io = ioWith(geared(1.0));
+    io.setZeroOffset(Rotations.of(0.4));
+    turnTo(Rotations.of(1.1));
+    assertReads(io, Rotations.of(0.7));
+
+    // 1.1 rotations altogether, which is more than the magnet offset reaches.
+    var offset = io.zero();
+
+    assertEquals(0.1, offset.in(Rotations), kMagnetOffsetResolution);
+    assertReads(io, Rotations.of(0));
+    turnTo(Rotations.of(1.35));
+    assertReads(io, Rotations.of(0.25));
+  }
+
+  @Test
+  void aMechanismThatCannotReachZeroIsZeroedAtItsHome() throws InterruptedException {
+    var io = ioWith(geared(1.0));
+    turnTo(Degrees.of(45));
+    assertReads(io, Degrees.of(45));
+
+    var offset = io.zero(Degrees.of(10));
+
+    assertEquals(35.0, offset.in(Degrees), kReadingToleranceDegrees);
+    assertReads(io, Degrees.of(10));
+    // And it is what the sensor would come back up at after losing power here.
+    assertEquals(
+        10.0,
+        s_encoder.getAbsolutePosition().getValue().in(Degrees),
+        kReadingToleranceDegrees);
+
+    var restarted = ioWith(geared(1.0));
+    restarted.setZeroOffset(offset);
+    Thread.sleep(100);
+    assertReads(restarted, Degrees.of(10));
+  }
+
+  @Test
+  void theMotorIsConfiguredAsAskedButReadsTheCANcoder() {
+    var config = geared(2.0);
+    config.CurrentLimits.withStatorCurrentLimit(70);
+    config.SoftwareLimitSwitch
+        .withForwardSoftLimitThreshold(Degrees.of(90)).withForwardSoftLimitEnable(true);
+    ioWith(config);
+
+    var onTheDevice = motorConfigOnTheDevice();
+    assertEquals(70, onTheDevice.CurrentLimits.StatorCurrentLimit, 1e-6);
+    assertEquals(0.25, onTheDevice.SoftwareLimitSwitch.ForwardSoftLimitThreshold, 1e-3);
+    assertEquals(kRotorToSensorRatio, onTheDevice.Feedback.RotorToSensorRatio, 1e-6);
+    assertEquals(2.0, onTheDevice.Feedback.SensorToMechanismRatio, 1e-6);
+    assertEquals(
+        FeedbackSensorSourceValue.FusedCANcoder, onTheDevice.Feedback.FeedbackSensorSource);
+    assertEquals(kEncoderId, onTheDevice.Feedback.FeedbackRemoteSensorID);
+
+    // The caller's own is left alone, in case it describes another motor as well.
+    assertEquals(FeedbackSensorSourceValue.RotorSensor, config.Feedback.FeedbackSensorSource);
+  }
+
+  @Test
+  void theCANcoderIsConfiguredWithoutLosingItsZero() {
+    ioWith(geared(1.0)).setZeroOffset(Degrees.of(10));
+
+    // An offset in the configuration is not the zero, so it goes nowhere.
+    var encoderConfig = new CANcoderConfiguration();
+    encoderConfig.MagnetSensor
+        .withSensorDirection(SensorDirectionValue.Clockwise_Positive)
+        .withAbsoluteSensorDiscontinuityPoint(0.7)
+        .withMagnetOffset(0.3);
+    var io = new TalonFXFusedCANcoderAngleMechanismIO(
+        kMotorId, kEncoderId, kBus, geared(1.0), encoderConfig);
+
+    var magnet = magnetConfigOnTheDevice();
+    assertEquals(SensorDirectionValue.Clockwise_Positive, magnet.SensorDirection);
+    assertEquals(0.7, magnet.AbsoluteSensorDiscontinuityPoint, kMagnetOffsetResolution);
+    assertEquals(Degrees.of(-10).in(Rotations), magnet.MagnetOffset, kMagnetOffsetResolution);
+
+    // And the rest of it is still there once a zero has been written.
+    io.setZeroOffset(Degrees.of(20));
+    magnet = magnetConfigOnTheDevice();
+    assertEquals(SensorDirectionValue.Clockwise_Positive, magnet.SensorDirection);
+    assertEquals(0.7, magnet.AbsoluteSensorDiscontinuityPoint, kMagnetOffsetResolution);
+    assertEquals(Degrees.of(-20).in(Rotations), magnet.MagnetOffset, kMagnetOffsetResolution);
+  }
+
+  @Test
+  void tuningTheGainsDoesNotForgetHowGravityActs() {
+    var config = geared(1.0);
+    config.Slot0.withGravityType(GravityTypeValue.Arm_Cosine).withKG(4).withKP(5);
+    var io = ioWith(config);
+
+    io.setGains(new Gains(0, 0, 0, 2.5, 60, 0, 0));
+
+    var slot = motorConfigOnTheDevice().Slot0;
+    assertEquals(60, slot.kP, 1e-6);
+    assertEquals(2.5, slot.kG, 1e-6);
+    assertEquals(GravityTypeValue.Arm_Cosine, slot.GravityType);
+    // What the code says they are, whatever has been tuned.
+    assertEquals(new Gains(0, 0, 0, 4, 5, 0, 0), io.getConfiguredGains());
+  }
+
+  /** As the device holds it, rather than anything the IO kept. */
+  private static MagnetSensorConfigs magnetConfigOnTheDevice() {
     var magnet = new MagnetSensorConfigs();
-    new CANcoder(kEncoderId, kBus).getConfigurator().refresh(magnet);
-    return magnet.MagnetOffset;
+    s_encoder.getConfigurator().refresh(magnet);
+    return magnet;
+  }
+
+  private static double magnetOffsetOnTheDevice() {
+    return magnetConfigOnTheDevice().MagnetOffset;
   }
 }

@@ -2,20 +2,30 @@ package first.lib.mechanism.angle;
 
 import static org.wpilib.units.Units.Rotations;
 
+import java.util.ArrayList;
+import java.util.List;
+
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
 
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.StatusSignal;
-import com.ctre.phoenix6.configs.SoftwareLimitSwitchConfigs;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.PositionTorqueCurrentFOC;
 import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.signals.MotorAlignmentValue;
 
 import first.lib.util.PhoenixUtil;
 import first.lib.mechanism.Gains;
 
+/**
+ * An angle mechanism driven by a TalonFX counting its own rotor's turns, whose zero lives in the Talon.
+ *
+ * <p>The Talon loses count when it loses power, and its zero with it. The mechanism has to be zeroed
+ * again each time the robot is switched on, before it is moved: until then its travel limits are as
+ * wrong as its angle. {@link TalonFXFusedCANcoderAngleMechanismIO} is the one that remembers.
+ */
 public class TalonFXAngleMechanismIO implements AngleMechanismIO {
   private final TalonFX m_motor;
   private final StatusSignal<Angle> m_position;
@@ -23,23 +33,11 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
 
   private final PositionTorqueCurrentFOC m_control;
 
-  /** Everything the motor was told about the mechanism, with travel limits in the zeroed frame. */
+  /** Everything the motor was told about the mechanism. */
   private final TalonFXConfiguration m_config;
 
-  /**
-   * The rotor reading that counts as zero.
-   *
-   * <p>Kept and applied in software rather than seeded into the Talon with {@code setPosition}, which
-   * keeps the offset in one place: a seeded encoder would disagree with the stored number the moment
-   * the Talon rebooted and came back up at whatever it was reading. The travel limits are the one
-   * thing the Talon has to enforce for itself, so they are moved to match; see
-   * {@link #applyTravelLimits}.
-   *
-   * <p>Gravity compensation is not moved. An {@code Arm_Cosine} kG works from the raw reading, so it is
-   * only right while this is zero. A mechanism that needs one wants an absolute encoder, whose reading
-   * is already zeroed: see {@link TalonFXFusedCANcoderAngleMechanismIO}.
-   */
-  private Angle m_zeroOffset = Rotations.of(0);
+  /** Held so the followers live as long as this does. Nothing else reads them. */
+  private final List<TalonFX> m_followers = new ArrayList<>();
 
   /**
    * @param config how the mechanism is geared and limited. Required rather than optional, because a
@@ -55,52 +53,53 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
     m_control = new PositionTorqueCurrentFOC(0);
   }
 
+  /**
+   * Adds a second motor driving the same mechanism, which does whatever this one does from here on.
+   * {@link PhoenixUtil#createFollower} says how it is configured.
+   *
+   * @param port the second motor's CAN id, on the same bus as the first
+   * @param alignment whether it is mounted the same way round as the first or facing it
+   * @return this, so the motor can be added where the IO is built
+   */
+  public TalonFXAngleMechanismIO withFollower(int port, MotorAlignmentValue alignment) {
+    m_followers.add(PhoenixUtil.createFollower(m_motor, port, alignment, m_config));
+    return this;
+  }
+
   @Override
   public void updateInputs(AngleMechanismInputsAutoLogged inputs) {
     BaseStatusSignal.refreshAll(m_position, m_angularVelocity);
-    // The angle is reported in the zeroed frame; the velocity needs no offset, since moving the frame
-    // does not change how fast the rotor is turning.
-    inputs.currentAngle = m_position.getValue().minus(m_zeroOffset);
+    inputs.currentAngle = m_position.getValue();
     inputs.currentAngularVelocity = m_angularVelocity.getValue();
   }
 
   @Override
   public void setTargetAngle(Angle angle) {
-    m_motor.setControl(m_control.withPosition(angle.plus(m_zeroOffset)));
-  }
-
-  @Override
-  public Angle zero() {
-    // The signal as refreshed by the last updateInputs, which is this loop's: refreshing again here
-    // would be a second CAN read for a value already in hand.
-    setZeroOffset(m_position.getValue());
-    return m_zeroOffset;
-  }
-
-  @Override
-  public void setZeroOffset(Angle offset) {
-    m_zeroOffset = offset;
-    applyTravelLimits();
+    m_motor.setControl(m_control.withPosition(angle));
   }
 
   /**
-   * Moves the Talon's travel limits to where they belong for the current zero.
+   * {@inheritDoc}
    *
-   * <p>The Talon compares them with its own raw reading, which knows nothing of the zero kept here, so
-   * the limits have to be handed over in that frame. It is a blocking CAN write, which is fine for
-   * what causes one: the robot booting, or somebody pressing the zero button.
+   * <p>By telling the Talon where it is, so that everything it works out for itself agrees: the travel
+   * limits, and the gravity compensation of an arm. It is a blocking CAN write, which is fine for
+   * somebody pressing the zero button.
+   *
+   * @return always zero, since the Talon's own zero is now in the right place
    */
-  private void applyTravelLimits() {
-    SoftwareLimitSwitchConfigs limits = m_config.SoftwareLimitSwitch;
-    if (!limits.ForwardSoftLimitEnable && !limits.ReverseSoftLimitEnable) {
-      return;
-    }
+  @Override
+  public Angle zero(Angle home) {
+    PhoenixUtil.tryUntilOk(() -> m_motor.setPosition(home));
+    return Rotations.of(0);
+  }
 
-    double offset = m_zeroOffset.in(Rotations);
-    var rawLimits = limits.clone()
-        .withForwardSoftLimitThreshold(limits.ForwardSoftLimitThreshold + offset)
-        .withReverseSoftLimitThreshold(limits.ReverseSoftLimitThreshold + offset);
-    PhoenixUtil.tryUntilOk(() -> m_motor.getConfigurator().apply(rawLimits));
+  /**
+   * Does nothing, because there is no stored offset that would be right. While the Talon has power it
+   * still has its zero, and taking an offset off as well would apply it twice. Once it has lost power,
+   * its count of turns is gone and no number brings it back.
+   */
+  @Override
+  public void setZeroOffset(Angle offset) {
   }
 
   @Override

@@ -14,8 +14,9 @@ import first.lib.util.UnitDoubleConverter;
  *
  * <p>The zero is one stored number -- the raw reading the mechanism gives when it is physically at
  * zero -- and {@link ZeroableMechanismIO} applies it, so nothing above here sees a raw sensor
- * value. {@link #zero()} is the whole operation: put the mechanism where zero should be, call it,
- * and the offset that makes it so is saved and handed to the IO.
+ * value. {@link #zero()} is the whole operation: put the mechanism at its home, call it, and the offset
+ * that makes it so is saved and handed to the IO. Home is zero itself unless the mechanism cannot get
+ * there; see {@link #getHomeMeasurement()}.
  *
  * <p>The constructor puts that on the dashboard twice over: as a button at
  * {@code Commands/<mechanism name>/Zero}, and as the offset itself at
@@ -23,6 +24,10 @@ import first.lib.util.UnitDoubleConverter;
  * number off yesterday's log goes back in without a code deploy. A typed offset reaches the IO at
  * the next restart rather than straight away, because the hand-off happens here; the button is the
  * path that takes effect immediately.
+ *
+ * <p>Only an IO with an absolute sensor has a use for the stored number. One that counts a motor's turns
+ * keeps its zero in the motor for as long as that has power, always answers with an offset of zero, and
+ * takes no notice of one typed in.
  *
  * @param <T> the IO interface this mechanism talks to
  * @param <I> the inputs class {@code T} populates
@@ -59,11 +64,23 @@ public abstract class ZeroableMechanism<T extends ZeroableMechanismIO<I, U>, I e
   }
 
   /**
-   * Takes wherever the mechanism is right now as its zero: the IO applies it, and the offset it
-   * worked out is stored so it is still there tomorrow.
+   * What the mechanism reads at the place it is put to be zeroed.
+   *
+   * <p>Zero, unless a subclass says otherwise. One that only travels between 10 and 30 degrees can never
+   * be put at zero, so it answers with 10 and is zeroed against its lower stop. That leaves zero meaning
+   * what it did, which matters to an arm: gravity is worked out from the angle to horizontal, not from
+   * the angle to a stop.
+   */
+  protected U getHomeMeasurement() {
+    return getMeasureType().of(0.0);
+  }
+
+  /**
+   * Takes the mechanism to be at its {@linkplain #getHomeMeasurement() home} right now: the IO applies
+   * it, and the offset it worked out is stored so it is still there tomorrow.
    */
   public void zero() {
-    m_zeroOffset.set(getIO().zero());
+    m_zeroOffset.set(getIO().zero(getHomeMeasurement()));
   }
 
   /**

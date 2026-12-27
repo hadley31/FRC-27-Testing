@@ -156,7 +156,7 @@ public final class FakeRobot {
     }
 
     @Override
-    public Angle zero() {
+    public Angle zero(Angle home) {
       return Units.Degrees.zero();
     }
 
