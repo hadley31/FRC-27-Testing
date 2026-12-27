@@ -29,9 +29,9 @@ import first.lib.tuning.TrackedTunables;
  * <p>Every {@code addBoolean} below resets to its committed default at every boot — that default
  * <em>is</em> the competition behaviour. A value you actually tune — a gain, a setpoint, an offset
  * — wants one of the {@code addPersistent} methods of {@link TrackedTunables} instead, so it
- * survives the restarts between matches. {@code TrackedTunables.refresh()} then raises one
- * driver-station alert naming every persistent value that no longer matches the code. Declare those
- * here too, under their own section.
+ * survives the restarts between matches. {@code TrackedTunables.refresh()} then raises a
+ * driver-station alert for each persistent value that no longer matches the code. Declare those here
+ * too, under their own section.
  *
  * <p>Do not persist a behaviour switch: a persisted kill switch from a
  * Thursday debug session will quietly still be set at Saturday's event.

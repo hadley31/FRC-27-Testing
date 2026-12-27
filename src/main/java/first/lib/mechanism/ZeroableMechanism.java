@@ -34,8 +34,8 @@ public abstract class ZeroableMechanism<T extends ZeroableMechanismIO<I, U>, I e
    * The stored zero offset.
    *
    * <p>Persistent, so a zero found at 4pm is still there after the next code deploy -- that is the
-   * whole point. It is also why every zeroed mechanism shows up in {@link TrackedTunables}'
-   * driver-station alert, which is that alert doing its job: a robot running a stored offset is by
+   * whole point. It is also why every zeroed mechanism has one of {@link TrackedTunables}'
+   * driver-station alerts, which is that alert doing its job: a robot running a stored offset is by
    * definition running a number its source does not contain.
    */
   private final Tunable<U> m_zeroOffset;

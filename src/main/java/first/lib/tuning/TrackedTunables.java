@@ -1,6 +1,7 @@
 package first.lib.tuning;
 
-import java.util.Arrays;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import java.util.SequencedMap;
 import java.util.TreeMap;
@@ -50,15 +51,16 @@ import org.wpilib.util.Alert;
  * session will quietly still be set at Saturday's event, so a switch resets to its code default at
  * every boot, and that default is the <em>competition</em> behaviour.
  *
- * <h2>The alert</h2>
+ * <h2>The alerts</h2>
  *
  * <p>A saved value wins over the code default, which means the running robot can silently disagree
- * with the source. {@link #refresh()} raises one alert naming every persistent value in that state.
- * One alert rather than one each, because a list of alerts long enough to scroll is a list nobody
- * reads. Values that reset at boot are logged as off-default but do not alert: they cannot outlive
- * the session that changed them, and a driver who flips a switch on purpose should not be nagged.
+ * with the source. {@link #refresh()} raises an alert for each persistent value in that state, giving
+ * the value and what the code says. They have a group of their own, {@link #kAlertGroup}, so that a
+ * long tuning session does not bury the alerts about something being wrong. Values that reset at boot
+ * are logged as off-default but do not alert: they cannot outlive the session that changed them, and a
+ * driver who flips a switch on purpose should not be nagged.
  *
- * <p>Tuned values belong back in source. Treat the alert as a to-do list, not a status line.
+ * <p>Tuned values belong back in source. Treat the alerts as a to-do list, not a status line.
  *
  * <h2>Declare these from the {@code Robot} constructor or later</h2>
  *
@@ -67,8 +69,8 @@ import org.wpilib.util.Alert;
  * the code default over what was.
  */
 public final class TrackedTunables {
-  /** The id of the aggregated alert, within {@link Alert}'s default {@code "Alerts"} group. */
-  public static final String kAlertId = "nonDefaultTunables";
+  /** The alert group holding one alert per persistent value, identified by the value's name. */
+  public static final String kAlertGroup = "Tunables";
 
   /** Where the framework publishes tunables, which is where saved ones have to be read back from. */
   private static final String kNtRoot = "/Tunables";
@@ -83,24 +85,31 @@ public final class TrackedTunables {
   private static final TunableConfig kPersistent =
       TunableConfig.of(TunableOption.property("persistent", "true"));
 
-  /** How many values the alert text names before it summarises the rest. */
-  private static final int kNamesInAlert = 5;
+  /**
+   * Medium, not low: the whole point is to be noticed, and a blue "i" reads as "informational,
+   * ignore". Not high either -- a tuned value is expected during a tuning session, and crying wolf
+   * in the normal case costs you the next real high-priority alert.
+   */
+  private static final Alert.Level kAlertLevel = Alert.Level.MEDIUM;
 
-  private record Declaration(Supplier<Object> value, Object codeDefault, boolean persistent) {
+  /** @param alert raised while the value is off default, or null for one that is not persistent */
+  private record Declaration(Supplier<Object> value, Object codeDefault, Alert alert) {
+    boolean persistent() {
+      return alert != null;
+    }
+
     boolean isDefault() {
       return Objects.equals(value.get(), codeDefault);
+    }
+
+    /** The value beside the one in code, under whichever name suits the reader. */
+    String describeAs(String name) {
+      return "%s = %s (code: %s)".formatted(name, describe(value.get()), describe(codeDefault));
     }
   }
 
   /** Every declared value by its full NT path, sorted. */
   private static final SequencedMap<String, Declaration> s_declared = new TreeMap<>();
-
-  /**
-   * Medium, not low: the whole point is to be noticed, and a green "i" reads as "informational,
-   * ignore". Not high either -- a tuned value is expected during a tuning session, and crying wolf
-   * in the normal case costs you the next real high-priority alert.
-   */
-  private static final Alert s_alert = new Alert(kAlertId, "", Alert.Level.MEDIUM);
 
   private TrackedTunables() {
   }
@@ -227,44 +236,42 @@ public final class TrackedTunables {
   }
 
   /**
-   * Updates the alert, the logged outputs, and which values are being saved. Call once per loop from
+   * Updates the alerts, the logged outputs, and which values are being saved. Call once per loop from
    * {@code Robot}.
    */
   public static void refresh() {
-    s_declared.forEach((path, declaration) -> {
-      if (declaration.persistent()) {
-        setPathSaved(path, !declaration.isDefault());
+    List<String> nonDefault = new ArrayList<>();
+    int nonDefaultPersistentCount = 0;
+
+    for (var entry : s_declared.entrySet()) {
+      String path = entry.getKey();
+      Declaration declaration = entry.getValue();
+      boolean differs = !declaration.isDefault();
+
+      if (differs) {
+        nonDefault.add(declaration.describeAs(path));
       }
-    });
 
-    String[] nonDefault = s_declared.entrySet().stream()
-        .filter(entry -> !entry.getValue().isDefault())
-        .map(entry -> "%s = %s (code: %s)".formatted(
-            entry.getKey(),
-            describe(entry.getValue().value().get()),
-            describe(entry.getValue().codeDefault())))
-        .toArray(String[]::new);
-    String[] nonDefaultPersistent = s_declared.entrySet().stream()
-        .filter(entry -> entry.getValue().persistent() && !entry.getValue().isDefault())
-        .map(entry -> entry.getKey().substring(kNtRoot.length() + 1))
-        .toArray(String[]::new);
+      if (declaration.persistent()) {
+        setPathSaved(path, differs);
 
-    Logger.recordOutput("Tuning/NonDefaultTunables", nonDefault);
-    Logger.recordOutput("Tuning/NonDefaultTunableCount", nonDefault.length);
-    Logger.recordOutput("Tuning/NonDefaultPersistentTunableCount", nonDefaultPersistent.length);
+        if (differs) {
+          nonDefaultPersistentCount++;
+          declaration.alert().setText(declaration.describeAs(shortName(path)));
+        }
+
+        declaration.alert().set(differs);
+      }
+    }
+
+    Logger.recordOutput("Tuning/NonDefaultTunables", nonDefault.toArray(String[]::new));
+    Logger.recordOutput("Tuning/NonDefaultTunableCount", nonDefault.size());
+    Logger.recordOutput("Tuning/NonDefaultPersistentTunableCount", nonDefaultPersistentCount);
     // A saved topic stays in networktables.json after its declaration is deleted from source. This
     // is what lets a dashboard, or a person, tell the live ones from the leftovers.
     Logger.recordOutput(
         "Tuning/DeclaredTunablePaths", s_declared.sequencedKeySet().toArray(String[]::new));
     Logger.recordOutput("Tuning/TunablesPersisting", isPersisting());
-
-    if (nonDefaultPersistent.length > 0) {
-      s_alert.setText(
-          nonDefaultPersistent.length + " tuned value(s) differ from code: "
-              + summarise(nonDefaultPersistent));
-    }
-
-    s_alert.set(nonDefaultPersistent.length > 0);
   }
 
   /**
@@ -274,9 +281,11 @@ public final class TrackedTunables {
    * names again each time. On a robot everything is constructed once, so a duplicate there is a bug.
    */
   public static void reset() {
+    // An alert's name stays taken until it is closed, so the next declaration would throw.
+    s_declared.values().stream()
+        .filter(Declaration::persistent)
+        .forEach(declaration -> declaration.alert().close());
     s_declared.clear();
-    s_alert.set(false);
-    s_alert.setText("");
   }
 
   /** Whether NetworkTables is running, and so whether anything declared will actually be saved. */
@@ -302,11 +311,13 @@ public final class TrackedTunables {
       boolean persistent) {
     String path = ntPath(name);
 
-    var declaration = new Declaration(value, codeDefault, persistent);
-
-    if (s_declared.putIfAbsent(path, declaration) != null) {
+    if (s_declared.containsKey(path)) {
       throw new IllegalArgumentException("Duplicate tunable: '" + path + "'");
     }
+
+    Alert alert = persistent ? new Alert(kAlertGroup, shortName(path), "", kAlertLevel) : null;
+    var declaration = new Declaration(value, codeDefault, alert);
+    s_declared.put(path, declaration);
 
     publish(name, tunable);
 
@@ -398,20 +409,15 @@ public final class TrackedTunables {
     return kNtRoot + PathUtil.normalizeName(name);
   }
 
+  /** The name a value was declared under, from its full NT path. */
+  private static String shortName(String path) {
+    return path.substring(kNtRoot.length() + 1);
+  }
+
   /** A value for a person to read: a measure in the unit the code gave it, anything else as it is. */
   private static String describe(Object value) {
     return value instanceof Measure<?> measure
         ? "%.4g %s".formatted(measure.magnitude(), measure.unit().symbol())
         : String.valueOf(value);
-  }
-
-  /** The first few names, with a count for the rest. */
-  private static String summarise(String[] names) {
-    String shown = String.join(
-        ", ", Arrays.asList(names).subList(0, Math.min(names.length, kNamesInAlert)));
-
-    return names.length > kNamesInAlert
-        ? shown + " and " + (names.length - kNamesInAlert) + " more"
-        : shown;
   }
 }

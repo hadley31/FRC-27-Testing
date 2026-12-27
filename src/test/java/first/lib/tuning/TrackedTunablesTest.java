@@ -10,6 +10,7 @@ import static org.wpilib.units.Units.Radians;
 import static org.wpilib.units.Units.Rotations;
 
 import java.util.Arrays;
+import java.util.List;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -22,8 +23,8 @@ import org.wpilib.simulation.AlertSim;
 /**
  * Pins what {@link TrackedTunables} adds to WPILib's tunables, all of which fails silently if it
  * regresses: that a saved value beats the code default, that the topic is flagged so the server
- * saves it, that a quantity is labelled with its unit, and that the alert names what
- * is off default.
+ * saves it, that a quantity is labelled with its unit, and that each value off its default has an
+ * alert.
  */
 class TrackedTunablesTest {
   private static final NetworkTableInstance s_inst = NetworkTableInstance.getDefault();
@@ -173,28 +174,45 @@ class TrackedTunablesTest {
   }
 
   @Test
-  void theAlertNamesOffDefaultPersistentValuesAndClears() {
-    var tuned = TrackedTunables.addPersistentDouble("Test/Tuned", 1.0);
+  void eachOffDefaultPersistentValueHasItsOwnAlert() {
+    var gain = TrackedTunables.addPersistentDouble("Test/Gain", 1.0);
+    var angle = TrackedTunables.addPersistentMeasure("Test/Angle", Degrees.of(10));
+    TrackedTunables.addPersistentDouble("Test/Untouched", 1.0);
     TrackedTunables.refresh();
-    assertFalse(alert().isActive());
+    assertEquals(List.of(), activeAlerts());
 
-    tuned.set(7.0);
+    gain.set(7.0);
+    angle.set(Degrees.of(20));
     TrackedTunables.refresh();
-    assertTrue(alert().isActive());
-    assertTrue(alert().text.contains("Test/Tuned"), "actual: " + alert().text);
+    assertEquals(
+        List.of("Test/Angle = 20.00 ° (code: 10.00 °)", "Test/Gain = 7.0 (code: 1.0)"),
+        activeAlerts());
 
-    tuned.set(1.0);
+    // Putting one back clears that one alone.
+    angle.set(Degrees.of(10));
     TrackedTunables.refresh();
-    assertFalse(alert().isActive());
+    assertEquals(List.of("Test/Gain = 7.0 (code: 1.0)"), activeAlerts());
   }
 
   @Test
-  void aSwitchThatResetsAtBootDoesNotRaiseTheAlert() {
+  void anAlertKeepsUpWithTheValueWhileItIsRaised() {
+    var tuned = TrackedTunables.addPersistentDouble("Test/Tuned", 1.0);
+    tuned.set(7.0);
+    TrackedTunables.refresh();
+
+    tuned.set(8.0);
+    TrackedTunables.refresh();
+
+    assertEquals(List.of("Test/Tuned = 8.0 (code: 1.0)"), activeAlerts());
+  }
+
+  @Test
+  void aSwitchThatResetsAtBootDoesNotRaiseAnAlert() {
     // It cannot outlive this session, so a driver who flips one on purpose should not be nagged.
     TrackedTunables.addBoolean("Test/Flipped", false).set(true);
     TrackedTunables.refresh();
 
-    assertFalse(alert().isActive());
+    assertEquals(List.of(), activeAlerts());
   }
 
   @Test
@@ -202,7 +220,7 @@ class TrackedTunablesTest {
     TrackedTunables.addPersistentMeasure("Test/Same", Degrees.of(90)).set(Rotations.of(0.25));
     TrackedTunables.refresh();
 
-    assertFalse(alert().isActive());
+    assertEquals(List.of(), activeAlerts());
   }
 
   @Test
@@ -215,11 +233,12 @@ class TrackedTunablesTest {
         () -> TrackedTunables.addPersistentDouble("/Test/Duplicate", 2.0));
   }
 
-  /** The aggregated alert as the driver station sees it, found by its published id. */
-  private static AlertSim.AlertInfo alert() {
-    return Arrays.stream(AlertSim.getAll())
-        .filter(info -> TrackedTunables.kAlertId.equals(info.id))
-        .findFirst()
-        .orElseThrow(() -> new AssertionError("no alert with id " + TrackedTunables.kAlertId));
+  /** The text of every raised tunable alert as the driver station sees it, sorted. */
+  private static List<String> activeAlerts() {
+    return Arrays.stream(AlertSim.getActive())
+        .filter(info -> TrackedTunables.kAlertGroup.equals(info.group))
+        .map(info -> info.text)
+        .sorted()
+        .toList();
   }
 }
