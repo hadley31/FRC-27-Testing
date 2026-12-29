@@ -7,13 +7,16 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Feet;
+import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.RPM;
 import static org.wpilib.units.Units.Seconds;
 
 import java.util.ArrayList;
+import java.util.function.ToDoubleFunction;
 import java.util.regex.Pattern;
 
 import org.junit.jupiter.api.Test;
+import org.wpilib.math.interpolation.InterpolatingDoubleTreeMap;
 import org.wpilib.units.measure.Distance;
 
 /**
@@ -243,65 +246,65 @@ class ShotProfileTableTest {
     assertTrue(ShotProfile.kScoringTable.toJava().trim().endsWith(");"));
   }
 
-  // MARK: - The committed table
+  // MARK: - The committed tables
+
+  // The 2026 robot's, exactly as its code had them: range along the floor, then the value there.
+
+  private static final double[][] kFlightSeconds2026 = {
+      {feet(6.7), 0.9}, {feet(10.4), 1.4}, {feet(15.2), 1.4}, {feet(20), 1.6}};
+  private static final double[][] kHoodDegrees2026 = {
+      {1.4896, 0}, {2.0992, 0}, {2.7088, 0}, {3.3184, 0}, {3.928, 1}, {4.5376, 5}, {5.1472, 7},
+      {5.6806, 9.5}, {6.976, 18}, {7.5856, 22}, {8.1952, 22}, {8.8048, 22}, {9.4144, 15}};
+  private static final double[][] kFlywheelRpm2026 = {
+      {1.4896, 1800}, {2.0992, 2080}, {2.7088, 2180}, {3.3184, 2230}, {3.928, 2450}, {4.5376, 2400},
+      {5.1472, 2475}, {5.6806, 2455}, {6.976, 2595}, {7.5856, 2675}, {8.1952, 2825}, {8.8048, 2925},
+      {9.4144, 3125}};
+  private static final double[][] kPassFlywheelRpm2026 = {
+      {feet(4), 1100}, {feet(9), 1350}, {feet(15), 1650}, {feet(20), 2000}, {feet(25), 2300},
+      {feet(30), 2500}, {feet(35), 2900}, {feet(42), 3600}};
 
   @Test
-  void theCommittedTableStillHoldsTheValuesItWasTunedWith() {
-    // kScoring used to be three curves with their own breakpoints. Putting them on one shared range
-    // axis was supposed to leave the shooter alone; these are the original hand-tuned points, so if
-    // the restructure moved anything, it moved here.
-    var profile = ShotProfile.kScoring;
+  void theScoringTableIsThe2026Robots() {
+    var profile = ShotProfile.kScoringTable.toProfile(ShotProfile.kActuationLatency);
+    double height = FieldConstants.getHubPosition3d().getZ();
 
-    assertEquals(0.9, flightAt(profile, 6.7), 1e-9);
-    assertEquals(1.4, flightAt(profile, 10.4), 1e-9);
-    assertEquals(1.4, flightAt(profile, 15.2), 1e-9);
-    assertEquals(1.6, flightAt(profile, 20.0), 1e-9);
-
-    assertEquals(0.0, hoodAt(profile, 4.0), 1e-9);
-    assertEquals(3.0, hoodAt(profile, 5.0), 1e-9);
-    assertEquals(4.5, hoodAt(profile, 6.0), 1e-9);
-    assertEquals(7.0, hoodAt(profile, 7.0), 1e-9);
-    assertEquals(8.0, hoodAt(profile, 9.0), 1e-9);
-    assertEquals(9.0, hoodAt(profile, 10.0), 1e-9);
-    assertEquals(10.0, hoodAt(profile, 12.0), 1e-9);
-    assertEquals(10.0, hoodAt(profile, 16.0), 1e-9);
-
-    assertEquals(1575.0, flywheelAt(profile, 4.0), 1e-9);
-    assertEquals(1625.0, flywheelAt(profile, 6.0), 1e-9);
-    assertEquals(1725.0, flywheelAt(profile, 7.0), 1e-9);
-    assertEquals(1825.0, flywheelAt(profile, 9.0), 1e-9);
-    assertEquals(1900.0, flywheelAt(profile, 11.0), 1e-9);
-    assertEquals(2075.0, flywheelAt(profile, 13.0), 1e-9);
-    assertEquals(2275.0, flywheelAt(profile, 16.0), 1e-9);
-    assertEquals(2675.0, flywheelAt(profile, 25.0), 1e-9);
+    assertFollows(kFlightSeconds2026, height, 0.005, r -> profile.timeOfFlight().get(r).in(Seconds));
+    assertFollows(kHoodDegrees2026, height, 0.05, r -> profile.hoodAngle().get(r).in(Degrees));
+    assertFollows(kFlywheelRpm2026, height, 5, r -> profile.flywheelVelocity().get(r).in(RPM));
   }
 
   @Test
-  void theCommittedTableInterpolatesWhereTheOldCurvesDid() {
-    // Spot checks between the original breakpoints, where a resample would show up if the shared axis
-    // had dropped one. Tolerances are the rounding of the printed table, not a fudge factor.
-    var profile = ShotProfile.kScoring;
+  void thePassingTableIsThe2026Robots() {
+    var profile = ShotProfile.kPassingTable.toProfile(ShotProfile.kActuationLatency);
 
-    // Halfway along the old 6.7 -> 10.4 ft flight-time segment.
-    assertEquals(1.15, flightAt(profile, 8.55), 5e-4);
-    // Inside the old 16 -> 25 ft flywheel segment.
-    assertEquals(2275.0 + 400.0 * 2.0 / 9.0, flywheelAt(profile, 18.0), 0.05);
+    assertFollows(
+        new double[][] {{feet(4), 0.3}, {feet(42), 0.3}}, 0.0, 1e-9,
+        r -> profile.timeOfFlight().get(r).in(Seconds));
+    assertFollows(
+        new double[][] {{feet(4), 28}, {feet(42), 28}}, 0.0, 1e-9,
+        r -> profile.hoodAngle().get(r).in(Degrees));
+    assertFollows(kPassFlywheelRpm2026, 0.0, 5, r -> profile.flywheelVelocity().get(r).in(RPM));
   }
 
-  private static double flightAt(ShotProfile profile, double feet) {
-    return profile.timeOfFlight().get(feet(feet)).in(Seconds);
+  /** Compares the two every few centimetres, between the 2026 points as well as at them. */
+  private static void assertFollows(
+      double[][] points2026, double targetHeight, double tolerance, ToDoubleFunction<Distance> actual) {
+    var curve = new InterpolatingDoubleTreeMap();
+    for (double[] point : points2026) {
+      curve.put(point[0], point[1]);
+    }
+
+    double turretHeight = Constants.RobotGeometryConstants.kRobotToTurret3d.getZ();
+    double farthest = points2026[points2026.length - 1][0];
+    for (double ground = points2026[0][0]; ground <= farthest; ground += 0.05) {
+      double slant = Math.hypot(ground, targetHeight - turretHeight);
+      assertEquals(
+          curve.get(ground), actual.applyAsDouble(Meters.of(slant)), tolerance, ground + " m away");
+    }
   }
 
-  private static double hoodAt(ShotProfile profile, double feet) {
-    return profile.hoodAngle().get(feet(feet)).in(Degrees);
-  }
-
-  private static double flywheelAt(ShotProfile profile, double feet) {
-    return profile.flywheelVelocity().get(feet(feet)).in(RPM);
-  }
-
-  private static Distance feet(double feet) {
-    return Feet.of(feet);
+  private static double feet(double feet) {
+    return Feet.of(feet).in(Meters);
   }
 
   private static void assertArrayEqualsExactly(double[] expected, double[] actual) {

@@ -328,7 +328,7 @@ public class AprilTagVisionProcessor {
     double sigmaRange = RANGE_COEFFICIENT * rangeDistance * rangeDistance / geometry.incidenceCosine();
     double sigmaBearing = BEARING_COEFFICIENT * geometry.bearingDistanceMeters();
 
-    double penalty = qualityPenalty(observation, geometry);
+    double penalty = qualityPenalty(observation, geometry) * observation.camera().stdDevScale();
     if (geometry.tagCount() < 2) {
       penalty *= SINGLE_TAG_STD_DEV_SCALE;
     }
@@ -391,7 +391,7 @@ public class AprilTagVisionProcessor {
   private double motionStandardDeviation(AprilTagPoseObservation observation) {
     ChassisVelocities velocities = m_robotVelocitiesSupplier.get();
 
-    double cameraRadius = observation.camera().robotToCamera()
+    double cameraRadius = observation.robotToCamera()
         .getTranslation().toTranslation2d().getNorm();
     double cameraSpeed = Math.hypot(velocities.vx, velocities.vy) + Math.abs(velocities.omega) * cameraRadius;
 
@@ -493,7 +493,7 @@ public class AprilTagVisionProcessor {
       // Where the lens is, for the fallback ranges below and for how square-on the tags were. Both
       // want the lens rather than the robot origin: the model squares a range, and at close quarters
       // the camera's offset is a large fraction of one.
-      Pose3d cameraPose = robotPose.plus(observation.camera().robotToCamera());
+      Pose3d cameraPose = robotPose.plus(observation.robotToCamera());
 
       Rotation3d rotation = robotPose.getRotation();
       double heightError = Math.abs(robotPose.getZ());

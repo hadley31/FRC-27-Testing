@@ -3,6 +3,7 @@ package first.robot.mechanism.vision.apriltag;
 import java.util.Set;
 
 import org.wpilib.math.geometry.Pose3d;
+import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.system.RobotController;
 import org.wpilib.units.measure.Time;
 
@@ -52,6 +53,11 @@ public record AprilTagPoseObservation(
    */
   public Time latency() {
     return RobotController.getMeasureTime().minus(timestamp);
+  }
+
+  /** Where the camera was relative to the robot origin when it captured the frame. */
+  public Transform3d robotToCamera() {
+    return camera.mount().robotToCameraAt(timestamp);
   }
 
   /** Whether {@code ambiguity} is a number the camera actually computed. */

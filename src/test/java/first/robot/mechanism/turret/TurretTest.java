@@ -36,6 +36,11 @@ class TurretTest {
     }
 
     @Override
+    public Angle getConfiguredZeroOffset() {
+      return Degrees.zero();
+    }
+
+    @Override
     public void setZeroOffset(Angle offset) {
     }
 
@@ -72,7 +77,7 @@ class TurretTest {
     m_turret.setTarget(Degrees.of(requested));
     assertEquals(expected, m_io.m_target.in(Degrees), 1e-9, "asked for " + requested);
     assertEquals(
-        expected, m_turret.getTarget().in(Degrees), 1e-9, "what the turret is compared with");
+        expected, m_turret.getTarget().orElseThrow().in(Degrees), 1e-9, "what the turret is compared with");
   }
 
   @Test

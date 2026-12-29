@@ -76,7 +76,7 @@ class TuningStateTest {
   }
 
   @Test
-  void aTuningSessionSurvivesAReboot() {
+  void tunedGainsSurviveARebootButTheSetpointDoesNot() {
     new TuningState<>("Persisted", Degrees.of(0), Gains.kZero);
     s_server.edit("/Tunables/Persisted/kP", 4.25);
     s_server.edit("/Tunables/Persisted/Setpoint", Degrees.of(30).in(Radians));
@@ -85,6 +85,6 @@ class TuningStateTest {
     var state = new TuningState<>("Persisted", Degrees.of(0), Gains.kZero);
 
     assertEquals(4.25, state.gains().kP());
-    assertEquals(30.0, state.setpoint().in(Degrees), 1e-9);
+    assertEquals(0.0, state.setpoint().in(Degrees), 1e-9);
   }
 }

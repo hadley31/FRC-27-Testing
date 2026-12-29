@@ -2,6 +2,8 @@ package first.robot.mechanism.vision.apriltag;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.wpilib.units.Units.Degrees;
+import static org.wpilib.units.Units.Seconds;
 
 import java.util.Optional;
 import java.util.concurrent.atomic.AtomicReference;
@@ -18,7 +20,10 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Transform2d;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.units.measure.Time;
 
+import first.lib.util.GeometryUtil;
 import first.robot.mechanism.vision.apriltag.photonvision.AprilTagCameraIOPhotonVision;
 import first.robot.mechanism.vision.apriltag.photonvision.AprilTagVisionSimPhotonVision;
 
@@ -81,6 +86,62 @@ public class PhotonAprilTagVisionSimTest {
 
     double error = inputs.observedRobotPoses[0].toPose2d().getTranslation().getDistance(truePose.getTranslation());
     assertTrue(error < 0.5, "estimate was %.3f m from the true pose".formatted(error));
+  }
+
+  // MARK: - Moving cameras
+
+  /** Swings from side to side as fast as a turret might, as nothing but a function of time. */
+  private static final class SwingingMount implements AprilTagCameraMount {
+    private static final double kSwingDegrees = 15;
+    private static final double kPeriodSeconds = 0.4;
+
+    private boolean m_usable = true;
+
+    @Override
+    public Transform3d robotToCameraAt(Time timestamp) {
+      double phase = 2 * Math.PI * timestamp.in(Seconds) / kPeriodSeconds;
+      return new Transform3d(
+          Translation3d.ZERO, GeometryUtil.rotation3dFromYaw(Degrees.of(kSwingDegrees * Math.sin(phase))));
+    }
+
+    @Override
+    public boolean isUsableAt(Time timestamp) {
+      return m_usable;
+    }
+  }
+
+  @Test
+  void aMovingCameraIsPlacedWhereItWasWhenItTookTheFrame() throws InterruptedException {
+    Pose3d tagPose = FIELD.getTagPose(FIELD.getTags().get(0).getID()).orElseThrow();
+    Pose2d truePose = facing(tagPose);
+
+    var mount = new SwingingMount();
+    AprilTagVisionSimPhotonVision visionSim = new AprilTagVisionSimPhotonVision(FIELD, () -> truePose);
+    AprilTagCameraIO io = AprilTagCameraIOPhotonVision.simulated(
+        new AprilTagCameraConfig("SwingingTestCamera", mount, 1.0), FIELD, truePose::getRotation, visionSim);
+    AprilTagCameraIOInputsAutoLogged inputs = new AprilTagCameraIOInputsAutoLogged();
+
+    // Several, as one could be taken at the end of a swing, where the camera is standing still. The
+    // first few are left out, since the simulation has no trail of where the camera was yet.
+    double worstMeters = 0;
+    double worstDegrees = 0;
+    for (int frame = 0; frame < 10; frame++) {
+      Pose3d observed = pumpForFrame(visionSim, io, inputs)
+          .orElseThrow(() -> new AssertionError("expected a frame from the simulated camera"));
+      if (frame >= 3) {
+        var error = observed.toPose2d().relativeTo(truePose);
+        worstMeters = Math.max(worstMeters, error.getTranslation().getNorm());
+        worstDegrees = Math.max(worstDegrees, Math.abs(error.getRotation().getDegrees()));
+      }
+    }
+    // The camera turns by up to 8 degrees in the 35 ms a frame takes. A solve from one tag would be out by
+    // that much around the tag, and one from several by that much in its heading. The simulation's own
+    // timestamps are off by enough to turn one by 2.
+    assertTrue(worstMeters < 0.08, "an estimate was %.3f m from the true pose".formatted(worstMeters));
+    assertTrue(worstDegrees < 4, "an estimate was turned by %.1f degrees".formatted(worstDegrees));
+
+    mount.m_usable = false;
+    assertTrue(pumpForFrame(visionSim, io, inputs).isEmpty(), "nothing is taken from it while it is not usable");
   }
 
   // MARK: - Pose resets

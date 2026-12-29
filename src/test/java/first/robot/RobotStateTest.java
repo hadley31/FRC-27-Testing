@@ -20,14 +20,17 @@ import org.wpilib.driverstation.internal.DriverStationBackend;
 import org.wpilib.hardware.hal.AllianceStationID;
 import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
+import org.wpilib.hardware.hal.RobotMode;
 import org.wpilib.simulation.DriverStationSim;
 
 import first.robot.mechanism.vision.apriltag.AprilTagVision;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionSim;
 import first.robot.util.Constants.RobotGeometryConstants;
 import first.robot.util.FieldConstants;
+import first.robot.util.Tuning;
 import first.robot.util.TurretSnapshot;
 
 /**
@@ -342,6 +345,11 @@ class RobotStateTest {
     var state = newState();
     m_robot.flywheel.setTarget(RPM.of(3000));
     m_robot.moveToTargets();
+    assertFalse(state.isPreparedToShoot(), "the turret and hood have not been aimed at all");
+
+    m_robot.hood.setTarget(Degrees.of(0));
+    m_robot.turret.setTarget(Degrees.of(0));
+    m_robot.moveToTargets();
 
     pollTriggers();
     assertTrue(state.isPreparedToShoot());
@@ -353,6 +361,83 @@ class RobotStateTest {
     assertFalse(state.isPreparedToShoot(), "the turret has yet to move");
     // Which is why a shot may not be started on the trigger's word alone.
     assertTrue(state.isPreparedToShootTrigger().getAsBoolean(), "held through a brief dip");
+  }
+
+  // MARK: - Passing
+
+  @Test
+  void passesGoToTheRobotsOwnSideOfItsOwnEnd() {
+    // The 2026 robot measured from the blue corner: 1.5 m along, and 1.3 m either side of the middle.
+    double x = FieldConstants.FIELD_LENGTH.in(Meters) / 2.0 - 1.5;
+
+    try {
+      setAlliance(AllianceStationID.BLUE_1);
+      assertEquals(new Translation3d(x, 1.3, 0.0), FieldConstants.getPassTarget(2.0));
+      assertEquals(new Translation3d(x, -1.3, 0.0), FieldConstants.getPassTarget(-2.0));
+
+      setAlliance(AllianceStationID.RED_1);
+      assertEquals(new Translation3d(-x, 1.3, 0.0), FieldConstants.getPassTarget(2.0));
+      assertEquals(new Translation3d(-x, -1.3, 0.0), FieldConstants.getPassTarget(-2.0));
+    } finally {
+      setAlliance(AllianceStationID.UNKNOWN);
+    }
+  }
+
+  @Test
+  void shotsArePassesOutsideTheAllianceZoneInTeleop() throws InterruptedException {
+    var state = newState();
+    try {
+      setMode(RobotMode.TELEOPERATED);
+      state.resetPose(new Pose2d(6.0, 2.0, Rotation2d.ZERO));
+      pollTriggers();
+      assertFalse(state.isPassing(), "at home");
+
+      state.resetPose(new Pose2d(0.0, 2.0, Rotation2d.ZERO));
+      pollTriggers();
+      // Longer than leaving the zone has to last before it counts.
+      Thread.sleep(250);
+      pollTriggers();
+      assertTrue(state.isPassing(), "in the middle of the field");
+
+      Tuning.kForceHubTargeting.set(true);
+      pollTriggers();
+      assertFalse(state.isPassing(), "told not to");
+      Tuning.kForceHubTargeting.set(false);
+
+      setMode(RobotMode.AUTONOMOUS);
+      pollTriggers();
+      assertFalse(state.isPassing(), "in auto");
+    } finally {
+      Tuning.kForceHubTargeting.set(false);
+      FakeRobot.setEnabled(false);
+    }
+  }
+
+  private static void setMode(RobotMode mode) {
+    DriverStationSim.setRobotMode(mode);
+    FakeRobot.setEnabled(true);
+  }
+
+  @Test
+  void aPassIsReadyRoughlyOnTargetAndClearOfTheHub() {
+    var state = newState();
+    m_robot.flywheel.setTarget(RPM.of(2300));
+    m_robot.turret.setTarget(Degrees.of(0));
+    m_robot.moveToTargets();
+    state.resetPose(new Pose2d(0.0, 2.0, Rotation2d.ZERO));
+    assertTrue(state.isPreparedToPass());
+
+    m_robot.flywheel.getInputs().currentAngularVelocity = RPM.of(1900);
+    assertTrue(state.isPreparedToPass(), "400 RPM off is close enough");
+    m_robot.flywheel.getInputs().currentAngularVelocity = RPM.of(1700);
+    assertFalse(state.isPreparedToPass(), "600 RPM off is not");
+    m_robot.moveToTargets();
+
+    // 2.5 ft either side of the hub.
+    state.resetPose(new Pose2d(0.0, 0.7, Rotation2d.ZERO));
+    assertFalse(state.isPreparedToPass(), "straight into the back of the hub");
+    state.resetPose(new Pose2d(0.0, -0.8, Rotation2d.ZERO));
+    assertTrue(state.isPreparedToPass());
   }
 
   // MARK: - Mechanisms
@@ -367,6 +452,7 @@ class RobotStateTest {
     m_robot.flywheel.getInputs().currentAngularVelocity = RPM.of(4);
     m_robot.feeder.getInputs().currentAngularVelocity = RPM.of(5);
     m_robot.intakeRollers.getInputs().currentAngularVelocity = RPM.of(6);
+    m_robot.indexer.getInputs().currentAngularVelocity = RPM.of(7);
 
     assertEquals(Degrees.of(1), state.getTurretAngle());
     assertEquals(Degrees.of(2), state.getHoodAngle());
@@ -374,5 +460,6 @@ class RobotStateTest {
     assertEquals(RPM.of(4), state.getFlywheelVelocity());
     assertEquals(RPM.of(5), state.getFeederVelocity());
     assertEquals(RPM.of(6), state.getIntakeRollerVelocity());
+    assertEquals(RPM.of(7), state.getIndexerVelocity());
   }
 }

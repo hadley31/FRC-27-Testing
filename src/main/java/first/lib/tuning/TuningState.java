@@ -9,8 +9,10 @@ import first.lib.mechanism.Gains;
 /**
  * A tunable setpoint and its gains, shared by every mechanism's tuning command.
  *
- * <p>All of them persist -- see {@link TrackedTunables} -- so a tuning session survives a reboot.
- * They are named after the mechanism, so a {@code Turret} gets {@code Turret/Setpoint}
+ * <p>The gains persist -- see {@link TrackedTunables} -- so a tuning session survives a reboot. The
+ * setpoint does not, since the tuning command starts from wherever the mechanism is.
+ *
+ * <p>They are named after the mechanism, so a {@code Turret} gets {@code Turret/Setpoint}
  * alongside {@code Turret/kP}.
  *
  * <p>There is nothing to refresh. AdvantageKit applies every edit that has arrived in one pass
@@ -30,12 +32,12 @@ public class TuningState<U extends Measure<?>> {
 
   /**
    * @param mechanismName the name this mechanism's values are filed under
-   * @param initialSetpoint the setpoint until one has been saved
+   * @param initialSetpoint the setpoint until one is written or typed in, and the unit it is described in
    * @param codeGains the gains until others have been saved
    */
   public TuningState(String mechanismName, U initialSetpoint, Gains codeGains) {
 
-    m_setpoint = TrackedTunables.addPersistentMeasure(mechanismName + "/Setpoint", initialSetpoint);
+    m_setpoint = TrackedTunables.addMeasure(mechanismName + "/Setpoint", initialSetpoint);
     m_kS = TrackedTunables.addPersistentDouble(mechanismName + "/kS", codeGains.kS());
     m_kV = TrackedTunables.addPersistentDouble(mechanismName + "/kV", codeGains.kV());
     m_kA = TrackedTunables.addPersistentDouble(mechanismName + "/kA", codeGains.kA());

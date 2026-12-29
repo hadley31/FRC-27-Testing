@@ -4,6 +4,7 @@ import static org.wpilib.units.Units.Rotations;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.DoubleFunction;
 
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
@@ -12,7 +13,7 @@ import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
-import com.ctre.phoenix6.controls.PositionTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.ControlRequest;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 
@@ -31,7 +32,7 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
   private final StatusSignal<Angle> m_position;
   private final StatusSignal<AngularVelocity> m_angularVelocity;
 
-  private final PositionTorqueCurrentFOC m_control;
+  private final DoubleFunction<ControlRequest> m_positionControl;
 
   /** Everything the motor was told about the mechanism. */
   private final TalonFXConfiguration m_config;
@@ -44,13 +45,14 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
    *     motor left on factory settings measures rotor turns and has no idea where to stop
    */
   public TalonFXAngleMechanismIO(int port, CANBus bus, TalonFXConfiguration config) {
+    PhoenixUtil.requireTravelLimits(port, config);
     m_motor = new TalonFX(port, bus);
     m_config = config;
     PhoenixUtil.tryUntilOk(() -> m_motor.getConfigurator().apply(m_config));
 
     m_position = m_motor.getPosition();
     m_angularVelocity = m_motor.getVelocity();
-    m_control = new PositionTorqueCurrentFOC(0);
+    m_positionControl = PhoenixUtil.positionControl(m_config);
   }
 
   /**
@@ -75,7 +77,7 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
 
   @Override
   public void setTargetAngle(Angle angle) {
-    m_motor.setControl(m_control.withPosition(angle));
+    m_motor.setControl(m_positionControl.apply(angle.in(Rotations)));
   }
 
   /**
@@ -100,6 +102,12 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
    */
   @Override
   public void setZeroOffset(Angle offset) {
+  }
+
+  /** Always zero, since the Talon is where the zero lives. */
+  @Override
+  public Angle getConfiguredZeroOffset() {
+    return Rotations.zero();
   }
 
   @Override

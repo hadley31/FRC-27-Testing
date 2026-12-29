@@ -197,8 +197,11 @@ clear of the mechanism, and have someone ready to disable. Raise the limit once 
   matches the robot.
 - Current limits live in the same file. Its `config(...)` helper sets the stator limit and the peak
   torque current from one number; the lower of the two always wins.
-- These mechanisms send a target with no motion profile, so **kA has no effect** on them, and neither
-  does kV on the ones that go to an angle. kA is still useful for calculating kP and kD.
+- An angle or position mechanism follows a motion profile if its configuration sets a Motion Magic cruise
+  velocity and acceleration, as `turretConfig()` and `intakePivotConfig()` do. The gains depend on it, so
+  tune them again if you add or remove a profile.
+- **kA has no effect** without a profile, and neither does kV on the mechanisms that go to an angle. kA is
+  still useful for calculating kP and kD.
 - The swerve modules currently use voltage control. The drive gains are per **wheel** rotation, unlike
   CTRE's generated swerve project, where they are [per motor rotation][gain-size].
 

@@ -5,6 +5,7 @@ import static org.wpilib.units.Units.Seconds;
 
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
+import java.util.function.Function;
 
 import org.littletonrobotics.junction.Logger;
 import org.wpilib.math.geometry.Rotation2d;
@@ -15,7 +16,6 @@ import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.Distance;
 import org.wpilib.units.measure.Time;
 
-import first.lib.util.InterpolatingMeasureTreeMap;
 
 /**
  * Solves for the turret angle, hood angle and flywheel speed that put fuel in a target, accounting
@@ -54,26 +54,26 @@ public final class ShotCalculationUtil {
    * @param turret where the turret is, how it is oriented and how fast it is moving
    * @param target the field-relative point to put fuel into, alliance-flipped by the caller
    * @param profile the tuning tables to solve against
+   * @param trim corrections to what the tables say
    */
   public ShotParameters calculateShot(
-      TurretSnapshot turret, Translation3d target, ShotProfile profile) {
-    Translation2d turretGround = turret.position().toTranslation2d();
-
+      TurretSnapshot turret, Translation3d target, ShotProfile profile, ShotTrim trim) {
     boolean compensate = m_velocityCompensationEnabled.getAsBoolean();
     Optional<Translation2d> solvedAimPoint = compensate
         ? getVelocityCompensatedTarget(
-            turretGround, target.toTranslation2d(), turret.fieldRelativeVelocity(),
-            profile.timeOfFlight())
+            target.toTranslation2d(),
+            turret.fieldRelativeVelocity(),
+            aimPoint -> profile.timeOfFlight()
+                .get(slantRange(turret.position(), aimPoint, target.getZ()))
+                .times(trim.timeOfFlightScale()))
         : Optional.empty();
 
     // With compensation off, or if the fixed point did not converge, aim straight at the target. A
     // stationary solution is wrong while moving, but a far better failure mode than a wild aim point.
     Translation2d aimPoint = solvedAimPoint.orElseGet(target::toTranslation2d);
 
-    // Carry the real target's height onto the virtual aim point so the lookups still see the slant
-    // range rather than a ground-plane distance.
-    Translation3d virtualTarget = new Translation3d(aimPoint.getX(), aimPoint.getY(), target.getZ());
-    Distance range = Meters.of(turret.position().getDistance(virtualTarget));
+    Translation3d virtualTarget = atHeight(aimPoint, target.getZ());
+    Distance range = slantRange(turret.position(), aimPoint, target.getZ());
 
     Logger.recordOutput("ShotCalculation/TurretPosition", turret.position());
     Logger.recordOutput("ShotCalculation/Target", target);
@@ -83,9 +83,10 @@ public final class ShotCalculationUtil {
     Logger.recordOutput("ShotCalculation/Range", range);
 
     return new ShotParameters(
-        calculateTargetTurretAngle(turret.position(), virtualTarget, turret.robotRotation()),
-        profile.hoodAngle().get(range),
-        profile.flywheelVelocity().get(range));
+        calculateTargetTurretAngle(turret.position(), virtualTarget, turret.robotRotation())
+            .plus(trim.turretOffset()),
+        profile.hoodAngle().get(range).plus(trim.hoodOffset()),
+        profile.flywheelVelocity().get(range).times(trim.flywheelScale()));
   }
 
   /**
@@ -95,16 +96,16 @@ public final class ShotCalculationUtil {
    * the displacement — so this iterates to a fixed point rather than correcting once. All
    * translations are field-relative and in the ground plane.
    *
+   * @param timeOfFlightTo how long fuel is in the air on its way to a point it might be aimed at
    * @return the virtual aim point, or empty if it did not converge within
    *     {@link #kMaximumIterations}
    */
   private static Optional<Translation2d> getVelocityCompensatedTarget(
-      Translation2d turret,
       Translation2d target,
       ChassisVelocities turretVelocity,
-      InterpolatingMeasureTreeMap<Distance, Time> timeOfFlightMap) {
+      Function<Translation2d, Time> timeOfFlightTo) {
     // Seed the iteration with the time of flight for the uncompensated shot.
-    Time timeOfFlight = timeOfFlightMap.get(Meters.of(turret.getDistance(target)));
+    Time timeOfFlight = timeOfFlightTo.apply(target);
 
     for (int iteration = 1; iteration <= kMaximumIterations; iteration++) {
       Translation2d adjustedTarget = target.minus(
@@ -112,7 +113,7 @@ public final class ShotCalculationUtil {
               turretVelocity.vx * timeOfFlight.in(Seconds),
               turretVelocity.vy * timeOfFlight.in(Seconds)));
 
-      Time refined = timeOfFlightMap.get(Meters.of(turret.getDistance(adjustedTarget)));
+      Time refined = timeOfFlightTo.apply(adjustedTarget);
 
       if (refined.isNear(timeOfFlight, kTimeOfFlightTolerance)) {
         Logger.recordOutput("ShotCalculation/ConvergedIterations", iteration);
@@ -123,6 +124,18 @@ public final class ShotCalculationUtil {
     }
 
     return Optional.empty();
+  }
+
+  /**
+   * How far it is to a point aimed at, which is what every table goes by. The point is on the floor plan
+   * of the field, and takes the height of the real target.
+   */
+  private static Distance slantRange(Translation3d turret, Translation2d aimPoint, double height) {
+    return Meters.of(turret.getDistance(atHeight(aimPoint, height)));
+  }
+
+  private static Translation3d atHeight(Translation2d point, double height) {
+    return new Translation3d(point.getX(), point.getY(), height);
   }
 
   /**

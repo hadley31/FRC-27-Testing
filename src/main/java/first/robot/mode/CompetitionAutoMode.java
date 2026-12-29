@@ -83,6 +83,7 @@ public class CompetitionAutoMode extends PeriodicOpMode {
         robot.hood,
         robot.flywheel,
         robot.feeder,
+        robot.indexer,
         robot.intakePivot,
         robot.intakeRollers,
         swerveInputStream);

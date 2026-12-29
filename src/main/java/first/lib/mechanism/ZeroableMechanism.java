@@ -36,7 +36,7 @@ import first.lib.util.UnitDoubleConverter;
 public abstract class ZeroableMechanism<T extends ZeroableMechanismIO<I, U>, I extends LoggableInputs, U extends Measure<?>>
     extends G3Mechanism<T, I, U> {
   /**
-   * The stored zero offset.
+   * The stored zero offset, which is the one from the code until the mechanism is zeroed.
    *
    * <p>Persistent, so a zero found at 4pm is still there after the next code deploy -- that is the
    * whole point. It is also why every zeroed mechanism has one of {@link TrackedTunables}'
@@ -49,7 +49,7 @@ public abstract class ZeroableMechanism<T extends ZeroableMechanismIO<I, U>, I e
     super(io, inputs, measureType);
 
     m_zeroOffset = TrackedTunables.addPersistentMeasure(
-        "%s/ZeroOffset".formatted(getName()), measureType.of(0.0));
+        "%s/ZeroOffset".formatted(getName()), io.getConfiguredZeroOffset());
 
     // The point of storing the offset at all: one found yesterday has to reach the IO at boot, and
     // nothing else would take it there.

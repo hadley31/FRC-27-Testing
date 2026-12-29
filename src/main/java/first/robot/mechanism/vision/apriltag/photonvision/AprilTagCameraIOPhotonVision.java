@@ -19,7 +19,9 @@ import org.photonvision.targeting.PhotonTrackedTarget;
 import org.wpilib.fields.Field;
 import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.system.RobotController;
+import org.wpilib.units.measure.Time;
 
 import first.robot.mechanism.vision.apriltag.AprilTagCameraConfig;
 import first.robot.mechanism.vision.apriltag.AprilTagCameraIO;
@@ -52,7 +54,8 @@ public class AprilTagCameraIOPhotonVision implements AprilTagCameraIO {
       AprilTagCameraConfig config, Field field, RobotHeadingSource headingSource) {
     m_camera = new PhotonCamera(config.name());
     m_config = config;
-    m_poseEstimator = new PhotonPoseEstimator(field, config.robotToCamera());
+    // Moved to where the camera was for each frame before that frame is solved.
+    m_poseEstimator = new PhotonPoseEstimator(field, Transform3d.ZERO);
     m_headingSource = headingSource;
   }
 
@@ -74,7 +77,7 @@ public class AprilTagCameraIOPhotonVision implements AprilTagCameraIO {
       AprilTagVisionSimPhotonVision visionSim) {
     AprilTagCameraIOPhotonVision io = new AprilTagCameraIOPhotonVision(config, field, headingSource);
     visionSim.addCamera(
-        new PhotonCameraSim(io.m_camera, simulatedCameraProperties(), field), config.robotToCamera());
+        new PhotonCameraSim(io.m_camera, simulatedCameraProperties(), field), config.mount());
     return io;
   }
 
@@ -127,6 +130,13 @@ public class AprilTagCameraIOPhotonVision implements AprilTagCameraIO {
     int count = 0;
 
     for (PhotonPipelineResult result : results) {
+      Time captured = Seconds.of(result.getTimestampSeconds());
+      if (!m_config.mount().isUsableAt(captured)) {
+        continue;
+      }
+
+      m_poseEstimator.setRobotToCameraTransform(m_config.mount().robotToCameraAt(captured));
+
       Optional<MultiTargetPNPResult> multiTagResult = result.getMultiTagResult();
 
       // The coprocessor only publishes a multi-tag solve when it saw enough tags to run one; when

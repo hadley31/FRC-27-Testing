@@ -5,6 +5,7 @@ import org.wpilib.math.geometry.Pose3d;
 import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.system.RobotController;
 import org.wpilib.units.measure.Angle;
 
 import first.lib.util.GeometryUtil;
@@ -141,7 +142,8 @@ public class RobotGeometryViz {
     Logger.recordOutput(
         "RobotGeometryViz/CameraPoses",
         VisionConstants.kCameras.stream()
-            .map(camera -> robotPose.transformBy(camera.robotToCamera()))
+            .map(camera -> robotPose.transformBy(
+                camera.mount().robotToCameraAt(RobotController.getMeasureTime())))
             .toArray(Pose3d[]::new));
   }
 

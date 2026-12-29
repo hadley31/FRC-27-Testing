@@ -129,6 +129,21 @@ public class AprilTagVisionProcessorTest {
         "a narrow tag pair should be much worse for heading: %f vs %f".formatted(narrow, wide));
   }
 
+  // MARK: - Trust in the camera
+
+  @Test
+  void aCameraCanBeTrustedLessThanItsSolvesSay() {
+    Field field = fieldWithTagsAt(new Translation3d(4.0, 0.0, 0.0));
+    var lessTrusted = new AprilTagCameraConfig("LessTrusted", FAKE_CAMERA.mount(), 1.5);
+
+    double usual = submit(field, observationFrom(FAKE_CAMERA, Pose3d.ZERO, Set.of(1), NOW_SECONDS))
+        .stdDevs().get(0, 0);
+    double less = submit(field, observationFrom(lessTrusted, Pose3d.ZERO, Set.of(1), NOW_SECONDS))
+        .stdDevs().get(0, 0);
+
+    assertEquals(1.5 * geometricPart(usual), geometricPart(less), 1e-9);
+  }
+
   // MARK: - Anisotropy
 
   /**

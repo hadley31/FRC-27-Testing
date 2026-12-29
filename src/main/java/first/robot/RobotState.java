@@ -1,5 +1,7 @@
 package first.robot;
 
+import static org.wpilib.units.Units.Feet;
+import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.RPM;
 import static org.wpilib.units.Units.Seconds;
 
@@ -25,6 +27,7 @@ import org.wpilib.system.RobotController;
 import org.wpilib.tunable.Tunables;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
+import org.wpilib.units.measure.Distance;
 import org.wpilib.units.measure.Time;
 
 import first.lib.util.GeometryUtil;
@@ -32,13 +35,16 @@ import first.robot.mechanism.drive.Drive;
 import first.robot.mechanism.feeder.Feeder;
 import first.robot.mechanism.flywheel.Flywheel;
 import first.robot.mechanism.hood.Hood;
+import first.robot.mechanism.indexer.Indexer;
 import first.robot.mechanism.intake.IntakePivot;
 import first.robot.mechanism.intake.IntakeRollers;
 import first.robot.mechanism.turret.Turret;
+import first.robot.mechanism.turret.TurretCameraMount;
 import first.robot.mechanism.vision.apriltag.AprilTagVision;
 import first.robot.util.Constants.RobotGeometryConstants;
 import first.robot.util.FieldConstants;
 import first.robot.util.PoseEstimator;
+import first.robot.util.Tuning;
 import first.robot.util.TurretSnapshot;
 
 /**
@@ -61,9 +67,15 @@ import first.robot.util.TurretSnapshot;
  * {@link #resetHeading}. Those move nothing, so they need no mechanism.
  */
 public class RobotState {
-  private static final AngularVelocity kFeedingFlywheelFloor = RPM.of(1600);
   private static final AngularVelocity kShootingFlywheelFloor = RPM.of(1200);
-  private static final AngularVelocity kFeedingFlywheelTolerance = RPM.of(500);
+
+  // A pass only has to come down on the right side of the field, so it is taken as soon as it is close.
+  private static final AngularVelocity kPassingFlywheelFloor = RPM.of(1600);
+  private static final AngularVelocity kPassingFlywheelTolerance = RPM.of(500);
+
+  /** How far to one side of the hub the robot must be to pass, or the hub is in the way. */
+  private static final Distance kPassingHubClearance = Feet.of(2.5);
+
   private static final double kPoseBufferSeconds = 1.0;
 
   private final Drive m_drive;
@@ -71,13 +83,14 @@ public class RobotState {
   private final Hood m_hood;
   private final Flywheel m_flywheel;
   private final Feeder m_feeder;
+  private final Indexer m_indexer;
   private final IntakePivot m_intakePivot;
   private final IntakeRollers m_intakeRollers;
   private final AprilTagVision m_vision;
   private final PoseEstimator m_poseEstimator;
 
   private final Trigger m_inAllianceZoneTrigger;
-  private final Trigger m_isFeedingTrigger;
+  private final Trigger m_isPassingTrigger;
   private final Trigger m_isPreparedToShootTrigger;
 
   private final Field2d m_field2d = new Field2d();
@@ -97,6 +110,7 @@ public class RobotState {
       Hood hood,
       Flywheel flywheel,
       Feeder feeder,
+      Indexer indexer,
       IntakePivot intakePivot,
       IntakeRollers intakeRollers,
       AprilTagVision vision,
@@ -106,6 +120,7 @@ public class RobotState {
     m_hood = hood;
     m_flywheel = flywheel;
     m_feeder = feeder;
+    m_indexer = indexer;
     m_intakePivot = intakePivot;
     m_intakeRollers = intakeRollers;
     m_vision = vision;
@@ -114,11 +129,9 @@ public class RobotState {
     m_inAllianceZoneTrigger = new Trigger(this::inAllianceZone)
         .debounce(Seconds.of(0.2), DebounceType.FALLING);
 
-    m_isFeedingTrigger = m_turret.isNearTargetTrigger()
-        .and(() -> m_flywheel.isNearTarget(kFeedingFlywheelTolerance))
-        .and(() -> getFlywheelVelocity().gt(kFeedingFlywheelFloor))
-        .and(RobotModeTriggers.teleop())
-        .and(m_inAllianceZoneTrigger.negate());
+    m_isPassingTrigger = RobotModeTriggers.teleop()
+        .and(m_inAllianceZoneTrigger.negate())
+        .and(() -> !Tuning.kForceHubTargeting.get());
 
     m_isPreparedToShootTrigger = new Trigger(this::isPreparedToShoot)
         .debounce(Seconds.of(0.1), DebounceType.FALLING);
@@ -155,7 +168,8 @@ public class RobotState {
   private void logTriggers() {
     Logger.recordOutput("RobotState/Triggers/InAllianceZone", m_inAllianceZoneTrigger.getAsBoolean());
     Logger.recordOutput("RobotState/Triggers/IsPreparedToShoot", m_isPreparedToShootTrigger.getAsBoolean());
-    Logger.recordOutput("RobotState/Triggers/IsFeeding", m_isFeedingTrigger.getAsBoolean());
+    Logger.recordOutput("RobotState/Triggers/IsPassing", isPassing());
+    Logger.recordOutput("RobotState/Triggers/IsPreparedToPass", isPreparedToPass());
   }
 
   /**
@@ -257,7 +271,7 @@ public class RobotState {
   }
 
   public Transform3d getRobotToTurretCamera() {
-    return getRobotToTurretTransform3d().plus(RobotGeometryConstants.kTurretToCamera);
+    return TurretCameraMount.robotToCamera(getTurretAngle());
   }
 
   // MARK: - Velocity
@@ -311,6 +325,10 @@ public class RobotState {
     return m_feeder.getCurrentMeasurement();
   }
 
+  public AngularVelocity getIndexerVelocity() {
+    return m_indexer.getCurrentMeasurement();
+  }
+
   public Angle getIntakePivotAngle() {
     return m_intakePivot.getCurrentMeasurement();
   }
@@ -326,7 +344,7 @@ public class RobotState {
     return m_flywheel.isNearTarget()
         && m_hood.isNearTarget()
         && m_turret.isNearTarget()
-        && m_flywheel.getTarget().gt(kShootingFlywheelFloor);
+        && m_flywheel.getTarget().filter(target -> target.gt(kShootingFlywheelFloor)).isPresent();
   }
 
   /** {@link #isPreparedToShoot()}, held for a moment so that a brief dip does not end a shot. */
@@ -334,8 +352,32 @@ public class RobotState {
     return m_isPreparedToShootTrigger;
   }
 
-  public Trigger isFeedingTrigger() {
-    return m_isFeedingTrigger;
+  /**
+   * Whether shots are passes back to the alliance's own side, rather than at the hub. They are whenever
+   * the robot is outside its alliance zone, except in auto.
+   */
+  public boolean isPassing() {
+    return m_isPassingTrigger.getAsBoolean();
+  }
+
+  /** Whether a pass let go right now would land about where it should, without hitting the hub. */
+  public boolean isPreparedToPass() {
+    double yFromHub = getRobotPose().getY() - FieldConstants.getHubPosition2d().getY();
+
+    return m_turret.isNearTarget()
+        && m_flywheel.isNearTarget(kPassingFlywheelTolerance)
+        && getFlywheelVelocity().gt(kPassingFlywheelFloor)
+        && Math.abs(yFromHub) > kPassingHubClearance.in(Meters);
+  }
+
+  /** Whether to start letting fuel go: whichever of the two kinds of shot this is, it is ready now. */
+  public boolean isReadyToFire() {
+    return isPassing() ? isPreparedToPass() : isPreparedToShoot();
+  }
+
+  /** Whether to go on letting fuel go. Shots at the hub ride out a brief dip. */
+  public boolean isReadyToKeepFiring() {
+    return isPassing() ? isPreparedToPass() : m_isPreparedToShootTrigger.getAsBoolean();
   }
 
   public Trigger inAllianceZoneTrigger() {

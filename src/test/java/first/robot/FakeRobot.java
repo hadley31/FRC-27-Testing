@@ -28,6 +28,7 @@ import first.robot.mechanism.drive.SwerveModuleIOInputsAutoLogged;
 import first.robot.mechanism.feeder.Feeder;
 import first.robot.mechanism.flywheel.Flywheel;
 import first.robot.mechanism.hood.Hood;
+import first.robot.mechanism.indexer.Indexer;
 import first.robot.mechanism.intake.IntakePivot;
 import first.robot.mechanism.intake.IntakeRollers;
 import first.robot.mechanism.turret.Turret;
@@ -46,11 +47,13 @@ public final class FakeRobot {
   public final Hood hood;
   public final Flywheel flywheel;
   public final Feeder feeder;
+  public final Indexer indexer;
   public final IntakePivot intakePivot;
   public final IntakeRollers intakeRollers;
   public final RobotState state;
 
   private final StubVelocityIO m_feederIO = new StubVelocityIO();
+  private final StubVelocityIO m_indexerIO = new StubVelocityIO();
 
   public FakeRobot() {
     this(new AprilTagVision(List.of()));
@@ -65,6 +68,7 @@ public final class FakeRobot {
     hood = new Hood(new StubAngleIO());
     flywheel = new Flywheel(new StubVelocityIO());
     feeder = new Feeder(m_feederIO);
+    indexer = new Indexer(m_indexerIO);
     intakePivot = new IntakePivot(new StubAngleIO());
     intakeRollers = new IntakeRollers(new StubVelocityIO());
 
@@ -77,6 +81,7 @@ public final class FakeRobot {
         hood,
         flywheel,
         feeder,
+        indexer,
         intakePivot,
         intakeRollers,
         vision,
@@ -89,6 +94,8 @@ public final class FakeRobot {
     // conduit reads telemetry over the system server's NetworkTables instance and segfaults if it is
     // touched before the driver station has been refreshed once.
     HAL.initialize();
+    // Until the robot program says it has started, WPILib does not say which mode the robot is in.
+    org.wpilib.driverstation.RobotState.observeUserProgramStarting();
     DriverStationBackend.refreshData();
   }
 
@@ -102,14 +109,19 @@ public final class FakeRobot {
 
   /** Has the turret, hood and flywheel measure exactly what they were last told to do. */
   public void moveToTargets() {
-    turret.getInputs().currentAngle = turret.getTarget();
-    hood.getInputs().currentAngle = hood.getTarget();
-    flywheel.getInputs().currentAngularVelocity = flywheel.getTarget();
+    turret.getTarget().ifPresent(target -> turret.getInputs().currentAngle = target);
+    hood.getTarget().ifPresent(target -> hood.getInputs().currentAngle = target);
+    flywheel.getTarget().ifPresent(target -> flywheel.getInputs().currentAngularVelocity = target);
   }
 
-  /** Whether the feeder is currently being told to turn. */
+  /** Whether fuel is currently being moved into the shooter, which takes the feeder and the indexer. */
   public boolean isFeeding() {
-    return m_feederIO.m_commanded.gt(RPM.zero());
+    return m_feederIO.m_commanded.gt(RPM.zero()) && m_indexerIO.m_commanded.gt(RPM.zero());
+  }
+
+  /** Whether fuel is currently being moved back out. */
+  public boolean isUnjamming() {
+    return m_feederIO.m_commanded.lt(RPM.zero()) && m_indexerIO.m_commanded.lt(RPM.zero());
   }
 
   /** A {@link Drive} with stubbed IO, whose reported velocity the test can pose. */
@@ -157,6 +169,11 @@ public final class FakeRobot {
 
     @Override
     public Angle zero(Angle home) {
+      return Units.Degrees.zero();
+    }
+
+    @Override
+    public Angle getConfiguredZeroOffset() {
       return Units.Degrees.zero();
     }
 

@@ -35,6 +35,17 @@ public interface ZeroableMechanismIO<I extends LoggableInputs, U extends Measure
   public U zero();
 
   /**
+   * The offset in force before anybody has zeroed the mechanism: the one written in the code, for an IO
+   * that was given one.
+   *
+   * <p>Zeroing does not change this. It is what the stored offset starts out as, and what that is
+   * compared with to tell whether the robot is running a zero its code does not contain.
+   *
+   * @return a raw reading, in the same terms {@link #setZeroOffset} expects
+   */
+  public U getConfiguredZeroOffset();
+
+  /**
    * Sets the raw sensor reading that counts as zero, so that the measurements this IO reports and
    * the targets it is given are both in the zeroed frame:
    *

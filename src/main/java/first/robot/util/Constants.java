@@ -1,9 +1,10 @@
 package first.robot.util;
 
 import static org.wpilib.units.Units.Degrees;
-import static org.wpilib.units.Units.FeetPerSecond;
 import static org.wpilib.units.Units.Inches;
-import static org.wpilib.units.Units.RotationsPerSecond;
+import static org.wpilib.units.Units.MetersPerSecond;
+import static org.wpilib.units.Units.RadiansPerSecond;
+import static org.wpilib.units.Units.Volts;
 
 import java.util.List;
 
@@ -12,18 +13,21 @@ import org.wpilib.math.geometry.Rotation3d;
 import org.wpilib.math.geometry.Transform3d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
+import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
 import org.wpilib.units.measure.Distance;
 import org.wpilib.units.measure.LinearVelocity;
+import org.wpilib.units.measure.Voltage;
 
 import com.ctre.phoenix6.CANBus;
 
 import first.lib.util.GeometryUtil;
+import first.robot.mechanism.drive.TunerConstants;
 import first.robot.mechanism.vision.apriltag.AprilTagCameraConfig;
 
 public class Constants {
 
-  public static final double kControllerDeadband = 0.05;
+  public static final double kControllerDeadband = 0.1;
 
   public static final class RobotModeConstants {
     /** How the robot code is being run, which selects the AdvantageKit logging configuration. */
@@ -43,8 +47,12 @@ public class Constants {
   }
 
   public static final class DriveConstants {
-    public static final LinearVelocity kMaxLinearVelocity = FeetPerSecond.of(10);
-    public static final AngularVelocity kMaxAngularVelocity = RotationsPerSecond.of(5);
+    public static final LinearVelocity kMaxLinearVelocity = MetersPerSecond.of(4.5);
+
+    /** Nine tenths of how fast the robot turns with its wheels, all equally far out, at full speed. */
+    public static final AngularVelocity kMaxAngularVelocity = RadiansPerSecond.of(
+        0.9 * kMaxLinearVelocity.in(MetersPerSecond)
+            / Math.hypot(TunerConstants.kFrontLeft.LocationX, TunerConstants.kFrontLeft.LocationY));
   }
 
   public static final class ElectricalConstants {
@@ -53,6 +61,12 @@ public class Constants {
 
     /** Everything else. */
     public static final CANBus MECHANISM_BUS = new CANBus("mechs");
+
+    /** How far the battery may sag before the outputs are cut, which is further than by default. */
+    public static final Voltage BROWNOUT_VOLTAGE = Volts.of(6.5);
+
+    /** Where the outputs come back. The 2026 robot's controller had this built in. */
+    public static final Voltage BROWNOUT_RECOVERY_VOLTAGE = Volts.of(7.5);
   }
 
   public static final class RobotGeometryConstants {
@@ -85,7 +99,8 @@ public class Constants {
 
   public static final class VisionConstants {
     /**
-     * Every AprilTag camera on the robot, declared once.
+     * Every AprilTag camera on the chassis, declared once. {@code Robot} adds the one on the turret, as
+     * where that is depends on the turret.
      *
      * <p>Nothing here says how a camera is read: {@code AprilTagVisionFactory} turns each of these
      * into a real camera, a simulated one or a replay placeholder depending on the mode. Adding a
@@ -95,5 +110,13 @@ public class Constants {
         new AprilTagCameraConfig("Rear", RobotGeometryConstants.kRobotToRearCamera),
         new AprilTagCameraConfig("Right", RobotGeometryConstants.kRobotToRightCamera),
         new AprilTagCameraConfig("Left", RobotGeometryConstants.kRobotToLeftCamera));
+
+    public static final String kTurretCameraName = "Turret";
+
+    // The 2026 robot only listened to the turret camera with the turret this far either side of here,
+    // and gave it standard deviations of 3 where the others got 2.
+    public static final Angle kTurretCameraMiddle = Degrees.of(130);
+    public static final Angle kTurretCameraReach = Degrees.of(55);
+    public static final double kTurretCameraStdDevScale = 1.5;
   }
 }

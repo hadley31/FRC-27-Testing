@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
+import static org.wpilib.units.Units.RPM;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -16,6 +17,7 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.geometry.Rotation2d;
 
 import first.robot.FakeRobot;
+import first.robot.command.RobotCommandFactory.SetpointShot;
 import first.robot.mechanism.drive.DriveHeadingController;
 import first.robot.util.Constants;
 import first.robot.util.SwerveInputStream;
@@ -48,6 +50,7 @@ class RobotCommandFactoryTest {
         m_robot.hood,
         m_robot.flywheel,
         m_robot.feeder,
+        m_robot.indexer,
         m_robot.intakePivot,
         m_robot.intakeRollers,
         SwerveInputStream.of(
@@ -62,6 +65,10 @@ class RobotCommandFactoryTest {
     m_scheduler.run();
     Tuning.kAutoAim.set(false);
     Tuning.kFixedTurretMode.set(false);
+    Tuning.kTurretTrim.set(Degrees.zero());
+    Tuning.kHoodTrim.set(Degrees.zero());
+    Tuning.kFlywheelTrim.set(1.0);
+    Tuning.kTimeOfFlightTrim.set(0.9);
     FakeRobot.setEnabled(false);
   }
 
@@ -90,7 +97,7 @@ class RobotCommandFactoryTest {
     m_robot.moveToTargets();
     runLoops();
 
-    m_robot.turret.getInputs().currentAngle = m_robot.turret.getTarget().plus(Degrees.of(20));
+    m_robot.turret.getInputs().currentAngle = m_robot.turret.getTarget().orElseThrow().plus(Degrees.of(20));
     runLoops();
     assertTrue(m_robot.isFeeding(), "a brief dip is ridden out");
 
@@ -130,8 +137,113 @@ class RobotCommandFactoryTest {
     m_robot.moveToTargets();
     runLoops();
 
-    assertEquals(0.0, m_robot.turret.getTarget().in(Degrees), 1e-9, "parked");
+    assertEquals(90.0, m_robot.turret.getTarget().orElseThrow().in(Degrees), 1e-9, "parked");
     assertFalse(m_robot.isFeeding(), "the shooter is ready, but the robot faces the wrong way");
+  }
+
+  // MARK: - Drivers taking over
+
+  @Test
+  void aShotCarriesOnOnceAJamIsCleared() {
+    m_scheduler.schedule(m_commands.autoAimAndShoot());
+    runLoops();
+    m_robot.moveToTargets();
+    runLoops();
+    assertTrue(m_robot.isFeeding());
+
+    Command unjam = m_commands.unjam();
+    m_scheduler.schedule(unjam);
+    runLoops();
+    assertTrue(m_robot.isUnjamming(), "ready to shoot or not, the jam comes first");
+
+    m_scheduler.cancel(unjam);
+    runLoops();
+    assertTrue(m_robot.isFeeding());
+  }
+
+  @Test
+  void aDriverCanFeedAShotThatIsNotReady() {
+    m_scheduler.schedule(m_commands.autoAimAndShoot());
+    runLoops();
+    assertFalse(m_robot.isFeeding());
+
+    Command feed = m_commands.feedFuelRegardless();
+    m_scheduler.schedule(feed);
+    runLoops();
+    assertTrue(m_robot.isFeeding());
+
+    m_scheduler.cancel(feed);
+    runLoops();
+    assertFalse(m_robot.isFeeding());
+  }
+
+  @Test
+  void aSetpointShotOnlyTakesTheTurretAngleFromWhereTheRobotIs() {
+    m_scheduler.schedule(m_commands.shootSetpointShot(SetpointShot.kClose));
+
+    double onTheLeft = turretTargetAt(kLeftOfHub);
+    assertEquals(1800.0, m_robot.flywheel.getTarget().orElseThrow().in(RPM), 1e-6);
+    assertEquals(2.0, m_robot.hood.getTarget().orElseThrow().in(Degrees), 1e-9);
+    double onTheRight = turretTargetAt(kRightOfHub);
+    assertEquals(1800.0, m_robot.flywheel.getTarget().orElseThrow().in(RPM), 1e-6);
+    assertEquals(2.0, m_robot.hood.getTarget().orElseThrow().in(Degrees), 1e-9);
+    assertNotEquals(onTheLeft, onTheRight, 10.0);
+
+    m_robot.moveToTargets();
+    runLoops();
+    assertTrue(m_robot.isFeeding());
+  }
+
+  @Test
+  void theDriverAimsTheChassisForASetpointShot() {
+    Tuning.kFixedTurretMode.set(true);
+    m_scheduler.schedule(m_commands.shootSetpointShot(SetpointShot.kClose));
+    runLoops();
+    m_robot.moveToTargets();
+    runLoops();
+
+    assertEquals(90.0, m_robot.turret.getTarget().orElseThrow().in(Degrees), 1e-9, "parked");
+    assertTrue(m_robot.isFeeding(), "whichever way the robot is facing");
+  }
+
+  @Test
+  void trimsAreSmallStepsThatEveryShotTakes() {
+    m_scheduler.schedule(m_commands.autoAim());
+    double turret = turretTargetAt(kLeftOfHub);
+    double hood = m_robot.hood.getTarget().orElseThrow().in(Degrees);
+    double flywheel = m_robot.flywheel.getTarget().orElseThrow().in(RPM);
+
+    m_scheduler.schedule(m_commands.trimTurret(-1));
+    m_scheduler.schedule(m_commands.trimHood(1));
+    m_scheduler.schedule(m_commands.trimFlywheel(1));
+    m_scheduler.schedule(m_commands.trimFlywheel(1));
+    m_scheduler.schedule(m_commands.trimTimeOfFlight(-1));
+    runLoops();
+
+    assertEquals(turret - 1.0, m_robot.turret.getTarget().orElseThrow().in(Degrees), 1e-6);
+    assertEquals(hood + 0.5, m_robot.hood.getTarget().orElseThrow().in(Degrees), 1e-6);
+    assertEquals(flywheel * 1.1, m_robot.flywheel.getTarget().orElseThrow().in(RPM), 1e-6);
+    assertEquals(0.85, Tuning.kTimeOfFlightTrim.get(), 1e-9);
+  }
+
+  // MARK: - Defending
+
+  @Test
+  void theIntakeOnlyTucksInOnceTheTurretAndHoodAreOutOfItsWay() {
+    m_robot.turret.getInputs().currentAngle = Degrees.of(100);
+    m_scheduler.schedule(m_commands.defend());
+    runLoops();
+    assertEquals(90.0, m_robot.turret.getTarget().orElseThrow().in(Degrees), 1e-9);
+    assertEquals(40.0, m_robot.intakePivot.getTarget().orElseThrow().in(Degrees), 1e-9);
+
+    m_robot.turret.getInputs().currentAngle = Degrees.of(90);
+    m_robot.hood.getInputs().currentAngle = Degrees.of(5);
+    runLoops();
+    assertEquals(40.0, m_robot.intakePivot.getTarget().orElseThrow().in(Degrees), 1e-9);
+
+    m_robot.hood.getInputs().currentAngle = Degrees.of(0);
+    runLoops();
+    assertEquals(65.0, m_robot.intakePivot.getTarget().orElseThrow().in(Degrees), 1e-9);
   }
 
   // MARK: - The turret by default
@@ -139,7 +251,7 @@ class RobotCommandFactoryTest {
   private double turretTargetAt(Pose2d pose) {
     m_robot.state.resetPose(pose);
     runLoops();
-    return m_robot.turret.getTarget().in(Degrees);
+    return m_robot.turret.getTarget().orElseThrow().in(Degrees);
   }
 
   @Test
@@ -160,7 +272,7 @@ class RobotCommandFactoryTest {
     Tuning.kFixedTurretMode.set(true);
     m_scheduler.schedule(m_commands.trackHubWithTurret());
 
-    assertEquals(0.0, turretTargetAt(kLeftOfHub), 1e-9);
-    assertEquals(0.0, turretTargetAt(kRightOfHub), 1e-9);
+    assertEquals(90.0, turretTargetAt(kLeftOfHub), 1e-9);
+    assertEquals(90.0, turretTargetAt(kRightOfHub), 1e-9);
   }
 }

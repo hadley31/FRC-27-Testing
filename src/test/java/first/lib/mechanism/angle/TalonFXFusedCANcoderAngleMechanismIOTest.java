@@ -76,11 +76,15 @@ class TalonFXFusedCANcoderAngleMechanismIOTest {
     s_encoder.setPosition(0);
   }
 
+  /** With limits further out than any of these goes, since there have to be some. */
   private static TalonFXConfiguration geared(double sensorToMechanismRatio) {
     var config = new TalonFXConfiguration();
     config.Feedback
         .withRotorToSensorRatio(kRotorToSensorRatio)
         .withSensorToMechanismRatio(sensorToMechanismRatio);
+    config.SoftwareLimitSwitch
+        .withReverseSoftLimitThreshold(-100).withReverseSoftLimitEnable(true)
+        .withForwardSoftLimitThreshold(100).withForwardSoftLimitEnable(true);
     return config;
   }
 
@@ -220,8 +224,7 @@ class TalonFXFusedCANcoderAngleMechanismIOTest {
   void theMotorIsConfiguredAsAskedButReadsTheCANcoder() {
     var config = geared(2.0);
     config.CurrentLimits.withStatorCurrentLimit(70);
-    config.SoftwareLimitSwitch
-        .withForwardSoftLimitThreshold(Degrees.of(90)).withForwardSoftLimitEnable(true);
+    config.SoftwareLimitSwitch.withForwardSoftLimitThreshold(Degrees.of(90));
     ioWith(config);
 
     var onTheDevice = motorConfigOnTheDevice();
@@ -241,14 +244,14 @@ class TalonFXFusedCANcoderAngleMechanismIOTest {
   void theCANcoderIsConfiguredWithoutLosingItsZero() {
     ioWith(geared(1.0)).setZeroOffset(Degrees.of(10));
 
-    // An offset in the configuration is not the zero, so it goes nowhere.
+    // No offset among these, so the code has nothing better to offer than the one already there.
     var encoderConfig = new CANcoderConfiguration();
     encoderConfig.MagnetSensor
         .withSensorDirection(SensorDirectionValue.Clockwise_Positive)
-        .withAbsoluteSensorDiscontinuityPoint(0.7)
-        .withMagnetOffset(0.3);
+        .withAbsoluteSensorDiscontinuityPoint(0.7);
     var io = new TalonFXFusedCANcoderAngleMechanismIO(
         kMotorId, kEncoderId, kBus, geared(1.0), encoderConfig);
+    assertEquals(10.0, io.getConfiguredZeroOffset().in(Degrees), kReadingToleranceDegrees);
 
     var magnet = magnetConfigOnTheDevice();
     assertEquals(SensorDirectionValue.Clockwise_Positive, magnet.SensorDirection);
@@ -261,6 +264,49 @@ class TalonFXFusedCANcoderAngleMechanismIOTest {
     assertEquals(SensorDirectionValue.Clockwise_Positive, magnet.SensorDirection);
     assertEquals(0.7, magnet.AbsoluteSensorDiscontinuityPoint, kMagnetOffsetResolution);
     assertEquals(Degrees.of(-20).in(Rotations), magnet.MagnetOffset, kMagnetOffsetResolution);
+  }
+
+  @Test
+  void aCANcoderNobodyDescribedIsLeftAsItIs() {
+    var tuner = new CANcoderConfiguration();
+    tuner.MagnetSensor
+        .withSensorDirection(SensorDirectionValue.Clockwise_Positive)
+        .withAbsoluteSensorDiscontinuityPoint(0.7)
+        .withMagnetOffset(0.3);
+    s_encoder.getConfigurator().apply(tuner);
+    double before = magnetOffsetOnTheDevice();
+
+    var io = new TalonFXFusedCANcoderAngleMechanismIO(
+        kMotorId, kEncoderId, kBus, geared(1.0));
+    io.setZeroOffset(io.getConfiguredZeroOffset());
+
+    var magnet = magnetConfigOnTheDevice();
+    assertEquals(SensorDirectionValue.Clockwise_Positive, magnet.SensorDirection);
+    assertEquals(0.7, magnet.AbsoluteSensorDiscontinuityPoint, kMagnetOffsetResolution);
+    assertEquals(before, magnet.MagnetOffset, 1e-9);
+  }
+
+  @Test
+  void anOffsetInTheConfigurationIsTheZeroToStartFrom() {
+    ioWith(geared(3.0)).setZeroOffset(Degrees.of(10));
+
+    var encoderConfig = new CANcoderConfiguration();
+    encoderConfig.MagnetSensor.withMagnetOffset(0.15);
+    var io = new TalonFXFusedCANcoderAngleMechanismIO(
+        kMotorId, kEncoderId, kBus, geared(3.0), encoderConfig);
+
+    assertEquals(0.15, magnetOffsetOnTheDevice(), kMagnetOffsetResolution);
+    // Added to what the CANcoder reads, so it is taken away as an offset. And three times smaller,
+    // because the CANcoder turns three times for each turn of the mechanism.
+    assertEquals(-0.05, io.getConfiguredZeroOffset().in(Rotations), kMagnetOffsetResolution);
+
+    // What a mechanism does with it at every boot, which has to leave the CANcoder as it was.
+    double kept = magnetOffsetOnTheDevice();
+    for (int boot = 0; boot < 3; boot++) {
+      var restarted = ioWith(geared(3.0));
+      restarted.setZeroOffset(restarted.getConfiguredZeroOffset());
+    }
+    assertEquals(kept, magnetOffsetOnTheDevice(), 1e-9);
   }
 
   @Test

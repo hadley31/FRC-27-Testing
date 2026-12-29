@@ -7,6 +7,7 @@ import static org.wpilib.units.Units.RotationsPerSecond;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.DoubleFunction;
 
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
@@ -16,7 +17,7 @@ import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
-import com.ctre.phoenix6.controls.PositionTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.ControlRequest;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 
@@ -40,7 +41,7 @@ public class TalonFXPositionMechanismIO implements PositionMechanismIO {
   private final StatusSignal<Angle> m_position;
   private final StatusSignal<AngularVelocity> m_angularVelocity;
 
-  private final PositionTorqueCurrentFOC m_control;
+  private final DoubleFunction<ControlRequest> m_positionControl;
 
   /** Everything the motor was told about the mechanism. */
   private final TalonFXConfiguration m_config;
@@ -61,6 +62,7 @@ public class TalonFXPositionMechanismIO implements PositionMechanismIO {
    */
   public TalonFXPositionMechanismIO(
       int port, CANBus bus, Distance travelPerRotation, TalonFXConfiguration config) {
+    PhoenixUtil.requireTravelLimits(port, config);
     m_motor = new TalonFX(port, bus);
     m_metersPerRotation = travelPerRotation.in(Meters);
     m_config = config;
@@ -68,7 +70,7 @@ public class TalonFXPositionMechanismIO implements PositionMechanismIO {
 
     m_position = m_motor.getPosition();
     m_angularVelocity = m_motor.getVelocity();
-    m_control = new PositionTorqueCurrentFOC(0);
+    m_positionControl = PhoenixUtil.positionControl(m_config);
   }
 
   /**
@@ -94,7 +96,7 @@ public class TalonFXPositionMechanismIO implements PositionMechanismIO {
 
   @Override
   public void setTargetPosition(Distance position) {
-    m_motor.setControl(m_control.withPosition(position.in(Meters) / m_metersPerRotation));
+    m_motor.setControl(m_positionControl.apply(position.in(Meters) / m_metersPerRotation));
   }
 
   /**
@@ -118,6 +120,12 @@ public class TalonFXPositionMechanismIO implements PositionMechanismIO {
    */
   @Override
   public void setZeroOffset(Distance offset) {
+  }
+
+  /** Always zero, since the Talon is where the zero lives. */
+  @Override
+  public Distance getConfiguredZeroOffset() {
+    return Meters.zero();
   }
 
   @Override

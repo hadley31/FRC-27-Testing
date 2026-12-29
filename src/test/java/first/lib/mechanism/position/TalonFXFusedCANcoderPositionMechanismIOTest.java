@@ -190,6 +190,7 @@ class TalonFXFusedCANcoderPositionMechanismIOTest {
     s_encoder.getConfigurator().refresh(magnet);
     assertEquals(0.9, magnet.AbsoluteSensorDiscontinuityPoint, kToleranceRotations);
     assertEquals(-0.2, magnet.MagnetOffset, kToleranceRotations);
+    assertEquals(0.55, io.getConfiguredZeroOffset().in(Inches), kToleranceInches);
     assertReads(io, Inches.of(-0.55));
   }
 

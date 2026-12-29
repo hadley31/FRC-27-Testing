@@ -30,7 +30,7 @@ import first.lib.tuning.TunableServer;
  * tuning session where nothing the person types does anything.
  *
  * <p>Also covers which gains a mechanism has before anybody presses the button, which is all a match
- * ever sees.
+ * ever sees, and that pressing it does not move anything.
  */
 class TuningCommandTest {
   private static final class RecordingIO implements AngleMechanismIO {
@@ -53,6 +53,11 @@ class TuningCommandTest {
 
     @Override
     public Angle zero(Angle home) {
+      return Degrees.of(0);
+    }
+
+    @Override
+    public Angle getConfiguredZeroOffset() {
       return Degrees.of(0);
     }
 
@@ -166,11 +171,42 @@ class TuningCommandTest {
   }
 
   @Test
+  void tuningStartsWhereverTheMechanismIs() {
+    var arm = new Arm(Gains.kZero);
+    var scheduler = Scheduler.getDefault();
+    Command tuning = arm.tuningCommand();
+
+    // Left on the dashboard from another time.
+    m_server.edit("/Tunables/Arm/Setpoint", Degrees.of(45).in(Radians));
+    arm.getInputs().currentAngle = Degrees.of(20);
+    scheduler.schedule(tuning);
+    scheduler.run();
+    assertEquals(20.0, arm.getIO().m_target.in(Degrees), 1e-9);
+
+    // It holds still there, rather than following the mechanism as that sags or is pushed.
+    arm.getInputs().currentAngle = Degrees.of(15);
+    m_server.update();
+    scheduler.run();
+    assertEquals(20.0, arm.getIO().m_target.in(Degrees), 1e-9);
+
+    m_server.edit("/Tunables/Arm/Setpoint", Degrees.of(30).in(Radians));
+    scheduler.run();
+    assertEquals(30.0, arm.getIO().m_target.in(Degrees), 1e-9);
+
+    // And starts from wherever it has got to the next time.
+    scheduler.cancel(tuning);
+    arm.getInputs().currentAngle = Degrees.of(28);
+    scheduler.run();
+    scheduler.schedule(tuning);
+    scheduler.run();
+    assertEquals(28.0, arm.getIO().m_target.in(Degrees), 1e-9);
+  }
+
+  @Test
   void theDashboardButtonStartsAndStopsTuning() {
     var arm = new Arm(Gains.kZero);
     var scheduler = Scheduler.getDefault();
     String button = "/Tunables/Commands/Arm/Tune";
-    m_server.edit("/Tunables/Arm/Setpoint", Degrees.of(45).in(Radians));
     assertFalse(m_server.isPressed(button));
 
     // Twice, because a button that only works once is no use for tuning.
@@ -178,6 +214,8 @@ class TuningCommandTest {
       m_server.press(button, true);
       scheduler.run();
       assertTrue(m_server.isPressed(button));
+      m_server.edit("/Tunables/Arm/Setpoint", Degrees.of(45).in(Radians));
+      scheduler.run();
       assertEquals(45.0, arm.getIO().m_target.in(Degrees), 1e-9);
 
       m_server.press(button, false);

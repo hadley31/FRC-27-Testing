@@ -16,12 +16,13 @@ import first.robot.mechanism.drive.TunerConstants;
  */
 class CanIdTest {
   @Test
-  void noTwoMotorsShareAnId() throws IllegalAccessException {
+  void noTwoDevicesShareAnId() throws IllegalAccessException {
     List<Integer> ids = new ArrayList<>();
     for (var module : List.of(TunerConstants.kFrontLeft, TunerConstants.kFrontRight,
         TunerConstants.kBackLeft, TunerConstants.kBackRight)) {
       ids.add(module.DriveMotorId);
       ids.add(module.SteerMotorId);
+      ids.add(module.EncoderId);
     }
 
     // Found by name, so a mechanism added later is checked without anyone remembering to list it.
@@ -31,7 +32,9 @@ class CanIdTest {
       }
     }
 
-    assertEquals(16, ids.size(), "the motors on the robot: " + ids);
+    ids.add(TunerConstants.kPigeonId);
+
+    assertEquals(24, ids.size(), "the devices on the robot: " + ids);
     assertEquals(ids.size(), new HashSet<>(ids).size(), "repeated id in " + ids);
   }
 }

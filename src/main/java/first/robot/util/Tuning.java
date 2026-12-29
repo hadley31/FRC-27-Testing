@@ -1,7 +1,12 @@
 package first.robot.util;
 
+import static org.wpilib.units.Units.Degrees;
+
 import org.littletonrobotics.junction.Logger;
+import org.wpilib.tunable.Tunable;
 import org.wpilib.tunable.TunableBoolean;
+import org.wpilib.tunable.TunableDouble;
+import org.wpilib.units.measure.Angle;
 
 import first.lib.tuning.TrackedTunables;
 
@@ -60,8 +65,21 @@ public final class Tuning {
    */
   public static final TunableShotProfile kScoringShotProfile = TunableShotProfile.persistent(
       "ShotProfile/Scoring",
-      ShotProfile.kScoringActuationLatency,
+      ShotProfile.kActuationLatency,
       ShotProfile.kScoringTable);
+
+  /** The same for passing, which is what shots are while the robot is away from its alliance zone. */
+  public static final TunableShotProfile kPassingShotProfile = TunableShotProfile.persistent(
+      "ShotProfile/Passing",
+      ShotProfile.kActuationLatency,
+      ShotProfile.kPassingTable);
+
+  /**
+   * Whether every shot is at the hub, wherever the robot is. For a match where fuel is worth more in the
+   * hub from far away than back on the alliance's own side.
+   */
+  public static final TunableBoolean kForceHubTargeting = TrackedTunables
+      .addBoolean("Shot/ForceHubTargeting", false);
 
   /**
    * Whether shots lead the target to cancel the velocity fuel inherits from a moving turret.
@@ -70,6 +88,22 @@ public final class Tuning {
    */
   public static final TunableBoolean kVelocityCompensation = TrackedTunables
       .addBoolean("Shot/VelocityCompensation", true);
+
+  // The four parts of a ShotTrim, which the drivers step up and down during a match. They start again at
+  // every boot, so that a correction made for one match is not still there in the next.
+  public static final TunableDouble kFlywheelTrim = TrackedTunables.addDouble("ShotTrim/FlywheelScale", 1.0);
+  public static final Tunable<Angle> kHoodTrim = TrackedTunables.addMeasure("ShotTrim/HoodOffset", Degrees.zero());
+  public static final Tunable<Angle> kTurretTrim = TrackedTunables.addMeasure("ShotTrim/TurretOffset", Degrees.zero());
+
+  /** Starts where the 2026 robot had it, rather than at 1. */
+  public static final TunableDouble kTimeOfFlightTrim = TrackedTunables
+      .addDouble("ShotTrim/TimeOfFlightScale", 0.9);
+
+  /** The corrections as they stand now. */
+  public static ShotTrim shotTrim() {
+    return new ShotTrim(
+        kFlywheelTrim.get(), kHoodTrim.get(), kTurretTrim.get(), kTimeOfFlightTrim.get());
+  }
 
   // MARK: - Turret
 

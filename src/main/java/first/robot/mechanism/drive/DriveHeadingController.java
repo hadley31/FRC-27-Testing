@@ -34,12 +34,12 @@ public class DriveHeadingController {
   /**
    * Proportional gain, in radians per second of chassis rotation per radian of heading error.
    *
-   * <p>{@link DrivePathController} uses 7.0 on the same axis. Whether the two should be the same
-   * number is a tuning question and not this class's business: a path follower corrects heading
-   * error alongside a feedforward that is already producing most of the rotation, so it can afford
-   * a stiffer gain than a controller that is the sole source of rotation.
+   * <p>{@link DrivePathController} has its own number for the same axis. Whether the two should be the
+   * same is a tuning question and not this class's business: a path follower corrects heading error
+   * alongside a feedforward that is already producing most of the rotation, while this is the sole
+   * source of it.
    */
-  public static final double kDefaultHeadingP = 5.0;
+  public static final double kDefaultHeadingP = 7.0;
 
   private final PIDController m_controller;
   private final double m_maxRadiansPerSecond;

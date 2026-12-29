@@ -29,4 +29,14 @@ public class Turret extends AngleMechanism<AngleMechanismIO> {
         MechanismConstants.kTurretMinAngle.in(Degrees),
         MechanismConstants.kTurretMaxAngle.in(Degrees))));
   }
+
+  @Override
+  protected Angle getHomeMeasurement() {
+    return MechanismConstants.kTurretHomeAngle;
+  }
+
+  @Override
+  public Angle getDefaultTolerance() {
+    return MechanismConstants.kTurretTolerance;
+  }
 }

@@ -4,11 +4,14 @@
 
 package first.robot;
 
+import static first.robot.util.Constants.ElectricalConstants.BROWNOUT_RECOVERY_VOLTAGE;
+import static first.robot.util.Constants.ElectricalConstants.BROWNOUT_VOLTAGE;
 import static first.robot.util.Constants.ElectricalConstants.DRIVE_BUS;
 import static first.robot.util.Constants.ElectricalConstants.MECHANISM_BUS;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.util.ArrayList;
 import java.util.function.Supplier;
 
 import org.littletonrobotics.junction.LogFileUtil;
@@ -21,6 +24,7 @@ import org.wpilib.command3.Scheduler;
 import org.wpilib.fields.Field;
 import org.wpilib.fields.Fields;
 import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.system.RobotController;
 
 import com.ctre.phoenix6.configs.CANcoderConfiguration;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
@@ -28,6 +32,7 @@ import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.swerve.SwerveModuleConstants;
 
 import first.lib.mechanism.angle.TalonFXAngleMechanismIO;
+import first.lib.mechanism.angle.TalonFXFusedCANcoderAngleMechanismIO;
 import first.lib.mechanism.angularvelocity.TalonFXAngularVelocityMechanismIO;
 import first.lib.tuning.TrackedTunables;
 import first.lib.util.LoggedTracer;
@@ -43,9 +48,12 @@ import first.robot.mechanism.drive.TunerConstants;
 import first.robot.mechanism.feeder.Feeder;
 import first.robot.mechanism.flywheel.Flywheel;
 import first.robot.mechanism.hood.Hood;
+import first.robot.mechanism.indexer.Indexer;
 import first.robot.mechanism.intake.IntakePivot;
 import first.robot.mechanism.intake.IntakeRollers;
 import first.robot.mechanism.turret.Turret;
+import first.robot.mechanism.turret.TurretCameraMount;
+import first.robot.mechanism.vision.apriltag.AprilTagCameraConfig;
 import first.robot.mechanism.vision.apriltag.AprilTagCameraIOReplay;
 import first.robot.mechanism.vision.apriltag.AprilTagVision;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionFactory;
@@ -79,6 +87,7 @@ public class Robot extends LoggedOpModeRobot {
   public final Turret turret;
   public final Hood hood;
   public final Feeder feeder;
+  public final Indexer indexer;
   public final IntakePivot intakePivot;
   public final IntakeRollers intakeRollers;
   public final AprilTagVision vision;
@@ -92,6 +101,7 @@ public class Robot extends LoggedOpModeRobot {
     // AdvantageKit must be configured and started before anything else is constructed, so that IO
     // implementations can log or replay their first set of inputs on the very first cycle.
     configureLogging();
+    RobotController.setBrownoutVoltages(BROWNOUT_VOLTAGE, BROWNOUT_RECOVERY_VOLTAGE);
 
     drive = new Drive(
         createGyroIO(),
@@ -104,19 +114,39 @@ public class Robot extends LoggedOpModeRobot {
         .withFollower(MechanismConstants.kFlywheelFollowerId, MotorAlignmentValue.Opposed));
     turret = new Turret(new TalonFXAngleMechanismIO(
         MechanismConstants.kTurretId, MECHANISM_BUS, MechanismConstants.turretConfig()));
-    hood = new Hood(new TalonFXAngleMechanismIO(
-        MechanismConstants.kHoodId, MECHANISM_BUS, MechanismConstants.hoodConfig()));
+    // Nothing on the robot can tell where the turret is when it is switched on, so it is put at its home
+    // by hand first and taken to be there.
+    turret.zero();
+    hood = new Hood(new TalonFXFusedCANcoderAngleMechanismIO(
+        MechanismConstants.kHoodId,
+        MechanismConstants.kHoodEncoderId,
+        MECHANISM_BUS,
+        MechanismConstants.hoodConfig()));
     feeder = new Feeder(new TalonFXAngularVelocityMechanismIO(
         MechanismConstants.kFeederLeaderId, MECHANISM_BUS, MechanismConstants.feederConfig())
         .withFollower(MechanismConstants.kFeederFollowerId, MotorAlignmentValue.Aligned));
-    intakePivot = new IntakePivot(new TalonFXAngleMechanismIO(
-        MechanismConstants.kIntakePivotId, MECHANISM_BUS, MechanismConstants.intakePivotConfig()));
+    indexer = new Indexer(new TalonFXAngularVelocityMechanismIO(
+        MechanismConstants.kIndexerId, MECHANISM_BUS, MechanismConstants.indexerConfig()));
+    intakePivot = new IntakePivot(new TalonFXFusedCANcoderAngleMechanismIO(
+        MechanismConstants.kIntakePivotId,
+        MechanismConstants.kIntakePivotEncoderId,
+        MECHANISM_BUS,
+        MechanismConstants.intakePivotConfig(),
+        MechanismConstants.intakePivotEncoderConfig()));
     intakeRollers = new IntakeRollers(new TalonFXAngularVelocityMechanismIO(
         MechanismConstants.kIntakeRollersId, MECHANISM_BUS, MechanismConstants.intakeRollersConfig()));
 
     poseEstimator = new PoseEstimator(drive.getKinematics(), Tuning.kOdometryTiltCompensation, Tuning.kWallClamp);
 
     Field field = Fields.DEFAULT_FIELD.loadField();
+
+    // Updated after the turret, which registered its own update as it was built, and before the cameras.
+    var turretCameraMount = new TurretCameraMount(turret::getCurrentMeasurement);
+    Scheduler.getDefault().addPeriodic(turretCameraMount::update);
+
+    var cameras = new ArrayList<>(VisionConstants.kCameras);
+    cameras.add(new AprilTagCameraConfig(
+        VisionConstants.kTurretCameraName, turretCameraMount, VisionConstants.kTurretCameraStdDevScale));
 
     // The two poses handed over here are deliberately different. A single-tag solve wants the best
     // heading available, which is the fused estimate: the trig solve returns the heading it was
@@ -128,7 +158,7 @@ public class Robot extends LoggedOpModeRobot {
         field,
         () -> poseEstimator.getEstimatedPose().getRotation(),
         poseEstimator::getOdometryPose)
-        .createVision(VisionConstants.kCameras);
+        .createVision(cameras);
 
     // The same layout instance the cameras solve against: a filter judging their observations by
     // another copy could be judging them by the wrong field.
@@ -149,6 +179,7 @@ public class Robot extends LoggedOpModeRobot {
         hood,
         flywheel,
         feeder,
+        indexer,
         intakePivot,
         intakeRollers,
         vision,

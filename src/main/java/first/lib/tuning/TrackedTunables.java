@@ -126,6 +126,18 @@ public final class TrackedTunables {
   }
 
   /**
+   * A number that resets to its default every boot.
+   *
+   * @param name the name to publish under
+   * @param codeDefault the value every boot starts from
+   */
+  public static TunableDouble addDouble(String name, double codeDefault) {
+    TunableDouble tunable = TunableDouble.create(codeDefault);
+    declare(name, tunable, tunable::get, codeDefault, false);
+    return tunable;
+  }
+
+  /**
    * A number the robot saves and restores at boot.
    *
    * <p>For the genuinely dimensionless: gains, ratios, scale factors. A physical quantity wants

@@ -2,31 +2,42 @@ package first.robot.mechanism;
 
 import static org.wpilib.units.Units.Amps;
 import static org.wpilib.units.Units.Degrees;
+import static org.wpilib.units.Units.DegreesPerSecond;
+import static org.wpilib.units.Units.DegreesPerSecondPerSecond;
+import static org.wpilib.units.Units.RPM;
+import static org.wpilib.units.Units.RadiansPerSecond;
+import static org.wpilib.units.Units.Rotations;
 import static org.wpilib.units.Units.Seconds;
+import static org.wpilib.units.Units.Volts;
 
+import org.wpilib.math.system.DCMotor;
 import org.wpilib.units.measure.Angle;
+import org.wpilib.units.measure.AngularVelocity;
 import org.wpilib.units.measure.Current;
+import org.wpilib.units.measure.Time;
+import org.wpilib.units.measure.Voltage;
 
+import com.ctre.phoenix6.configs.CANcoderConfiguration;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.signals.GravityTypeValue;
 import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.NeutralModeValue;
+import com.ctre.phoenix6.signals.SensorDirectionValue;
 import com.ctre.phoenix6.signals.StaticFeedforwardSignValue;
 
 import first.robot.mechanism.drive.TunerConstants;
 
 /**
  * The physical description of everything on the robot that is not the drivetrain, which has
- * {@link TunerConstants}: which motor is which, how each is geared, and how hard and how far it may
- * go.
+ * {@link TunerConstants}: which motor is which, how each is geared, how hard and how far it may go, and
+ * the gains that get it there.
  *
- * <p>Like that file, every value here belongs to one particular robot. These are the G3-2026 robot's,
- * from the last branch its team worked on ({@code perhaps-finally-the-loop-overruns-will-stop},
- * September 2026).
+ * <p>Like that file, every value here belongs to one particular robot. These are the G3-2026 robot's, as
+ * it last competed ({@code event-grits}, October 2026), and {@code Robot2026ConstantsTest} holds them to
+ * that.
  *
- * <p>Gains are deliberately absent, so a mechanism does not move until it has been given some: see
- * {@code TuningState}. What is here for the controller is only what describes the mechanism rather
- * than its tuning, such as which way gravity pulls on it.
+ * <p>Gains are in amps, per rotation of the mechanism. Where the 2026 robot tuned in volts instead, they
+ * are worked out from its voltages here: see {@link #ampsPerRotationPerSecond}.
  */
 public final class MechanismConstants {
   private MechanismConstants() {
@@ -39,12 +50,43 @@ public final class MechanismConstants {
 
   public static final int kIntakePivotId = 23;
   public static final int kIntakeRollersId = 24;
+  public static final int kIntakePivotEncoderId = 25;
   public static final int kHoodId = 26;
+  public static final int kHoodEncoderId = 27;
   public static final int kFlywheelLeaderId = 28;
   public static final int kFlywheelFollowerId = 29;
   public static final int kTurretId = 30;
+  // 31 and 32 are the CANcoders on the turret, which nothing reads. The 2026 robot logged the first and
+  // had stopped using the second.
+  public static final int kIndexerId = 33;
   public static final int kFeederLeaderId = 34;
   public static final int kFeederFollowerId = 36;
+
+  // MARK: - From volts to amps
+
+  // The 2026 robot ran its rollers, its indexer and its pivot by voltage, while every mechanism here is
+  // run by current. The two correspond exactly: a motor given a voltage draws current in proportion to
+  // how far it is below the speed that voltage would run it at with nothing to push against. That is a
+  // speed controller with only a kP. So asking for that speed, with that kP, draws the same current at
+  // every speed as the voltage did.
+
+  private static final DCMotor kMotor = DCMotor.getKrakenX60Foc(1);
+
+  /** The speed a mechanism runs at on {@code voltage} with nothing in its way. */
+  private static AngularVelocity freeSpeed(Voltage voltage, double ratio) {
+    return RadiansPerSecond.of(kMotor.Kv * voltage.in(Volts) / ratio);
+  }
+
+  /** How much less a motor draws, on a fixed voltage, for each rotation per second its mechanism gains. */
+  private static double ampsPerRotationPerSecond(double ratio) {
+    double voltsPerRotationPerSecond = 2 * Math.PI * ratio / kMotor.Kv;
+    return voltsPerRotationPerSecond / kMotor.R;
+  }
+
+  /** What a motor that is standing still draws on {@code voltage}. */
+  private static double amps(Voltage voltage) {
+    return voltage.in(Volts) / kMotor.R;
+  }
 
   // MARK: - Turret
 
@@ -56,21 +98,40 @@ public final class MechanismConstants {
   public static final Angle kTurretMinAngle = Degrees.of(-90);
   public static final Angle kTurretMaxAngle = Degrees.of(270);
 
+  /** Where the turret has to be when the robot is switched on: pointing left, by hand. */
+  public static final Angle kTurretHomeAngle = Degrees.of(90);
+
+  public static final Angle kTurretTolerance = Degrees.of(5);
+
+  /** The gains only suit a turret that follows a profile, so the two have to change together. */
   public static TalonFXConfiguration turretConfig() {
     var config = config((60.0 / 12.0) * (82.0 / 10.0), NeutralModeValue.Brake, Amps.of(60));
     config.CurrentLimits.withSupplyCurrentLimit(Amps.of(40)).withSupplyCurrentLimitEnable(true);
     config.ClosedLoopRamps.withTorqueClosedLoopRampPeriod(Seconds.of(0.05));
+    config.Slot0.withKS(5).withKP(7000).withKD(80)
+        .withStaticFeedforwardSign(StaticFeedforwardSignValue.UseVelocitySign);
+    config.MotionMagic
+        .withMotionMagicCruiseVelocity(8)
+        .withMotionMagicAcceleration(9);
     limitTravel(config, kTurretMinAngle, kTurretMaxAngle);
     return config;
   }
 
   // MARK: - Hood
 
-  /** Zero is the hood's lower stop. */
+  public static final Angle kHoodTolerance = Degrees.of(1.3);
+
+  /**
+   * Zero is the hood's lower stop.
+   *
+   * <p>There is no configuration for its CANcoder, because the 2026 robot never had one: whichever way
+   * round it counts was set on the sensor itself. It turns a little over twice from one end of the
+   * hood's travel to the other, so the hood has to be near its lower stop when the robot is switched on.
+   */
   public static TalonFXConfiguration hoodConfig() {
-    var config = config(14.0 * 19.0, NeutralModeValue.Brake, Amps.of(40));
+    var config = config(14.0, 19.0, NeutralModeValue.Brake, Amps.of(40));
     config.ClosedLoopRamps.withTorqueClosedLoopRampPeriod(Seconds.of(0.05));
-    config.Slot0
+    config.Slot0.withKP(18000).withKD(400)
         .withGravityType(GravityTypeValue.Arm_Cosine)
         // From horizontal to the hood's centre of mass, when the hood is at zero.
         .withGravityArmPositionOffset(Degrees.of(11))
@@ -81,17 +142,40 @@ public final class MechanismConstants {
 
   // MARK: - Flywheel
 
+  public static final AngularVelocity kFlywheelTolerance = RPM.of(30);
+
   /** For both motors. The follower faces the leader across the wheel, so it turns the other way. */
   public static TalonFXConfiguration flywheelConfig() {
-    return config(1.0, NeutralModeValue.Coast, Amps.of(120));
+    var config = config(1.0, NeutralModeValue.Coast, Amps.of(120));
+    config.Slot0.withKS(11.75).withKV(0.2).withKP(10);
+    return config;
   }
 
   // MARK: - Feeder
+
+  public static final AngularVelocity kFeederForwardSpeed = RPM.of(2500);
+  public static final AngularVelocity kFeederReverseSpeed = RPM.of(-2500);
 
   /** For both motors, which are mounted the same way round. */
   public static TalonFXConfiguration feederConfig() {
     var config = config(2.0, NeutralModeValue.Coast, Amps.of(120));
     config.CurrentLimits.withSupplyCurrentLimit(Amps.of(40)).withSupplyCurrentLimitEnable(true);
+    config.Slot0.withKS(4.7).withKV(0.06).withKP(10);
+    return config;
+  }
+
+  // MARK: - Indexer
+
+  private static final double kIndexerRatio = 20.0 / 14.0;
+
+  public static final AngularVelocity kIndexerForwardSpeed = freeSpeed(Volts.of(8), kIndexerRatio);
+  public static final AngularVelocity kIndexerReverseSpeed = freeSpeed(Volts.of(-3), kIndexerRatio);
+
+  public static TalonFXConfiguration indexerConfig() {
+    var config = config(kIndexerRatio, NeutralModeValue.Coast, Amps.of(60));
+    config.MotorOutput.withInverted(InvertedValue.Clockwise_Positive);
+    config.CurrentLimits.withSupplyCurrentLimit(Amps.of(10)).withSupplyCurrentLimitEnable(true);
+    config.Slot0.withKP(ampsPerRotationPerSecond(kIndexerRatio));
     return config;
   }
 
@@ -99,17 +183,60 @@ public final class MechanismConstants {
 
   /** Zero is fully deployed, against the lower stop, with the arm level. */
   public static TalonFXConfiguration intakePivotConfig() {
+    double rotorToSensorRatio = (50.0 / 12.0) * (60.0 / 20.0);
+    double sensorToMechanismRatio = 48.0 / 16.0;
+
     var config = config(
-        (50.0 / 12.0) * (60.0 / 20.0) * (48.0 / 16.0), NeutralModeValue.Brake, Amps.of(50));
+        rotorToSensorRatio, sensorToMechanismRatio, NeutralModeValue.Brake, Amps.of(50));
     config.MotorOutput.withInverted(InvertedValue.Clockwise_Positive);
-    config.Slot0.withGravityType(GravityTypeValue.Arm_Cosine);
+    // 70 V per rotation and 0.5 V against gravity. A motor on a voltage also resists being turned, which
+    // one on a current does not, so that part has to be asked for as kD.
+    config.Slot0
+        .withKP(amps(Volts.of(70)))
+        .withKD(ampsPerRotationPerSecond(rotorToSensorRatio * sensorToMechanismRatio))
+        .withKG(amps(Volts.of(0.5)))
+        .withGravityType(GravityTypeValue.Arm_Cosine);
+    config.MotionMagic
+        .withMotionMagicCruiseVelocity(DegreesPerSecond.of(540))
+        .withMotionMagicAcceleration(DegreesPerSecondPerSecond.of(1200))
+        .withMotionMagicJerk(10);
     limitTravel(config, Degrees.of(0), Degrees.of(70));
     return config;
   }
 
+  /**
+   * The CANcoder goes a little over half way round for the pivot's whole travel, so the pivot can be
+   * anywhere when the robot is switched on.
+   */
+  public static CANcoderConfiguration intakePivotEncoderConfig() {
+    var config = new CANcoderConfiguration();
+    config.MagnetSensor
+        .withSensorDirection(SensorDirectionValue.CounterClockwise_Positive)
+        .withAbsoluteSensorDiscontinuityPoint(Degrees.of(350).in(Rotations))
+        .withMagnetOffset(Rotations.of(0.1461));
+    return config;
+  }
+
+  private static final double kIntakeRollersRatio = 1.0;
+
+  public static final AngularVelocity kIntakeRollersInSpeed = freeSpeed(Volts.of(7), kIntakeRollersRatio);
+  public static final AngularVelocity kIntakeRollersOutSpeed = freeSpeed(Volts.of(-3), kIntakeRollersRatio);
+
+  /** While the intake is folded up, to keep hold of what is in it. */
+  public static final AngularVelocity kIntakeRollersStowedSpeed = freeSpeed(Volts.of(4), kIntakeRollersRatio);
+
+  /**
+   * How long the rollers would take to get from rest to all the speed 12 V could give them, so that they
+   * do not pull hard every time they start or turn round. Stopping them is still immediate.
+   */
+  public static final Time kIntakeRollersRampTime = Seconds.of(2);
+
   public static TalonFXConfiguration intakeRollersConfig() {
-    var config = config(1.0, NeutralModeValue.Coast, Amps.of(90));
+    var config = config(kIntakeRollersRatio, NeutralModeValue.Coast, Amps.of(90));
     config.CurrentLimits.withSupplyCurrentLimit(Amps.of(30)).withSupplyCurrentLimitEnable(true);
+    config.Slot0.withKP(ampsPerRotationPerSecond(kIntakeRollersRatio));
+    config.MotionMagic.withMotionMagicAcceleration(
+        freeSpeed(Volts.of(12), kIntakeRollersRatio).div(kIntakeRollersRampTime));
     return config;
   }
 
@@ -132,6 +259,17 @@ public final class MechanismConstants {
     config.CurrentLimits.withStatorCurrentLimit(currentLimit).withStatorCurrentLimitEnable(true);
     config.TorqueCurrent.withPeakForwardTorqueCurrent(currentLimit)
         .withPeakReverseTorqueCurrent(currentLimit.unaryMinus());
+    return config;
+  }
+
+  /** For a motor that reads a CANcoder part way along the gearing, given either side of it. */
+  private static TalonFXConfiguration config(
+      double rotorToSensorRatio,
+      double sensorToMechanismRatio,
+      NeutralModeValue neutralMode,
+      Current currentLimit) {
+    var config = config(sensorToMechanismRatio, neutralMode, currentLimit);
+    config.Feedback.withRotorToSensorRatio(rotorToSensorRatio);
     return config;
   }
 

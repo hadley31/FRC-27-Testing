@@ -32,6 +32,12 @@ public final class FieldConstants {
       0.0,
       1.8);
 
+  /** How far from its own wall an alliance's passes land. */
+  private static final double PASS_DISTANCE_FROM_ALLIANCE_WALL_METERS = 1.5;
+
+  /** How far to one side of the hub passes land, so that they go past it and not into it. */
+  private static final double PASS_DISTANCE_FROM_HUB_CENTER_METERS = 1.3;
+
   private FieldConstants() {
   }
 
@@ -42,6 +48,24 @@ public final class FieldConstants {
 
   public static Translation2d getHubPosition2d() {
     return getHubPosition3d().toTranslation2d();
+  }
+
+  /**
+   * Where on the floor to pass fuel to: near this alliance's own wall, on whichever side of the hub the
+   * robot is.
+   *
+   * @param robotY where the robot is across the field
+   */
+  public static Translation3d getPassTarget(double robotY) {
+    double distanceFromCenter = FIELD_LENGTH.in(Meters) / 2.0 - PASS_DISTANCE_FROM_ALLIANCE_WALL_METERS;
+    double hubY = getHubPosition3d().getY();
+
+    return new Translation3d(
+        isRedAlliance() ? -distanceFromCenter : distanceFromCenter,
+        robotY > hubY
+            ? hubY + PASS_DISTANCE_FROM_HUB_CENTER_METERS
+            : hubY - PASS_DISTANCE_FROM_HUB_CENTER_METERS,
+        0.0);
   }
 
   /**

@@ -1,13 +1,17 @@
 package first.robot.mechanism.vision.apriltag.photonvision;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.function.Supplier;
 
 import org.photonvision.simulation.PhotonCameraSim;
 import org.photonvision.simulation.VisionSystemSim;
 import org.wpilib.fields.Field;
 import org.wpilib.math.geometry.Pose2d;
-import org.wpilib.math.geometry.Transform3d;
+import org.wpilib.system.RobotController;
+import org.wpilib.units.measure.Time;
 
+import first.robot.mechanism.vision.apriltag.AprilTagCameraMount;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionSim;
 
 /**
@@ -26,6 +30,7 @@ import first.robot.mechanism.vision.apriltag.AprilTagVisionSim;
 public class AprilTagVisionSimPhotonVision implements AprilTagVisionSim {
   private final VisionSystemSim m_sim;
   private final Supplier<Pose2d> m_groundTruthPoseSupplier;
+  private final Map<PhotonCameraSim, AprilTagCameraMount> m_cameras = new LinkedHashMap<>();
 
   /**
    * @param field                   the tag layout to render
@@ -44,6 +49,9 @@ public class AprilTagVisionSimPhotonVision implements AprilTagVisionSim {
 
   @Override
   public void update() {
+    Time now = RobotController.getMeasureTime();
+    m_cameras.forEach((camera, mount) -> m_sim.adjustCamera(camera, mount.robotToCameraAt(now)));
+
     m_sim.update(m_groundTruthPoseSupplier.get());
   }
 
@@ -66,7 +74,8 @@ public class AprilTagVisionSimPhotonVision implements AprilTagVisionSim {
    * {@link PhotonCameraSim} is the PhotonVision IO layer, which owns the {@code PhotonCamera} it has
    * to wrap.
    */
-  void addCamera(PhotonCameraSim cameraSim, Transform3d robotToCamera) {
-    m_sim.addCamera(cameraSim, robotToCamera);
+  void addCamera(PhotonCameraSim cameraSim, AprilTagCameraMount mount) {
+    m_sim.addCamera(cameraSim, mount.robotToCameraAt(RobotController.getMeasureTime()));
+    m_cameras.put(cameraSim, mount);
   }
 }

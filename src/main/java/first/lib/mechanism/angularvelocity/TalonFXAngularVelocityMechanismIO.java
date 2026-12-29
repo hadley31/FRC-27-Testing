@@ -1,7 +1,10 @@
 package first.lib.mechanism.angularvelocity;
 
+import static org.wpilib.units.Units.RotationsPerSecond;
+
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.DoubleFunction;
 
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
@@ -10,7 +13,7 @@ import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
-import com.ctre.phoenix6.controls.VelocityTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.ControlRequest;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 
@@ -21,7 +24,8 @@ public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechani
   private final TalonFX m_motor;
   private final StatusSignal<Angle> m_position;
   private final StatusSignal<AngularVelocity> m_angularVelocity;
-  private final VelocityTorqueCurrentFOC m_control;
+
+  private final DoubleFunction<ControlRequest> m_velocityControl;
 
   /** Everything the motor was told about the mechanism. */
   private final TalonFXConfiguration m_config;
@@ -40,7 +44,7 @@ public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechani
 
     m_position = m_motor.getPosition();
     m_angularVelocity = m_motor.getVelocity();
-    m_control = new VelocityTorqueCurrentFOC(0);
+    m_velocityControl = PhoenixUtil.velocityControl(m_config);
   }
 
   /**
@@ -65,7 +69,7 @@ public class TalonFXAngularVelocityMechanismIO implements AngularVelocityMechani
 
   @Override
   public void setTargetAngularVelocity(AngularVelocity angularVelocity) {
-    m_motor.setControl(m_control.withVelocity(angularVelocity));
+    m_motor.setControl(m_velocityControl.apply(angularVelocity.in(RotationsPerSecond)));
   }
 
   @Override

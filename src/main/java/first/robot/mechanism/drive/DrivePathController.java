@@ -18,7 +18,7 @@ public class DrivePathController {
 
   private final PIDController m_pathXController = new PIDController(7.0, 0.0, 0.0);
   private final PIDController m_pathYController = new PIDController(7.0, 0.0, 0.0);
-  private final PIDController m_pathThetaController = new PIDController(7.0, 0.0, 0.0);
+  private final PIDController m_pathThetaController = new PIDController(6.0, 0.0, 0.0);
 
   public DrivePathController(
       Supplier<Pose2d> poseSupplier,

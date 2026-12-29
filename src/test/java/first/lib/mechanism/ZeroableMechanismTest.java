@@ -34,6 +34,15 @@ class ZeroableMechanismTest {
     private Angle m_raw = Degrees.of(0);
     private Angle m_commandedRaw = Degrees.of(0);
     private Angle m_offset = Degrees.of(0);
+    private final Angle m_configuredOffset;
+
+    FakeAngleIO() {
+      this(Degrees.of(0));
+    }
+
+    FakeAngleIO(Angle configuredOffset) {
+      m_configuredOffset = configuredOffset;
+    }
 
     @Override
     public void updateInputs(AngleMechanismInputsAutoLogged inputs) {
@@ -49,6 +58,11 @@ class ZeroableMechanismTest {
     public Angle zero(Angle home) {
       m_offset = m_raw.minus(home);
       return m_offset;
+    }
+
+    @Override
+    public Angle getConfiguredZeroOffset() {
+      return m_configuredOffset;
     }
 
     @Override
@@ -97,6 +111,17 @@ class ZeroableMechanismTest {
     @Override
     protected Angle getHomeMeasurement() {
       return Degrees.of(10);
+    }
+
+    void readInputs() {
+      getIO().updateInputs(getInputs());
+    }
+  }
+
+  /** One whose zero was measured and written into the code. */
+  private static final class MeasuredArm extends AngleMechanism<FakeAngleIO> {
+    MeasuredArm() {
+      super(new FakeAngleIO(Degrees.of(-17.5)));
     }
 
     void readInputs() {
@@ -218,6 +243,38 @@ class ZeroableMechanismTest {
   }
 
   @Test
+  void theZeroInTheCodeIsUsedUntilTheMechanismIsZeroed() {
+    var before = new MeasuredArm();
+    assertEquals(-17.5, before.getIO().m_offset.in(Degrees), 1e-9);
+    s_server.update();
+    // Not saved, or a different one deployed later would be ignored.
+    var topic = NetworkTableInstance.getDefault().getDoubleTopic(offsetTopic("MeasuredArm"));
+    assertFalse(topic.isPersistent());
+
+    before.getIO().m_raw = Degrees.of(3);
+    before.readInputs();
+    before.zero();
+    s_server.update();
+    s_server.reboot();
+
+    assertEquals(3.0, new MeasuredArm().getIO().m_offset.in(Degrees), 1e-9);
+  }
+
+  @Test
+  void aMechanismIsNotOnTargetUntilItHasBeenGivenOne() {
+    var arm = new Arm();
+    arm.readInputs();
+    assertEquals(0.0, arm.getCurrentMeasurement().in(Degrees), 1e-9);
+    assertTrue(arm.getTarget().isEmpty());
+    assertFalse(arm.isNearTarget());
+
+    arm.setTarget(Degrees.of(0));
+    assertTrue(arm.isNearTarget());
+    arm.setTarget(Degrees.of(20));
+    assertFalse(arm.isNearTarget());
+  }
+
+  @Test
   void aTargetIsGivenInTheZeroedFrameAndCommandedInRawTerms() {
     var arm = new Arm();
     arm.getIO().m_raw = Degrees.of(30);
@@ -227,7 +284,7 @@ class ZeroableMechanismTest {
     arm.setTarget(Degrees.of(10));
 
     // The caller said 10 and gets 10 back; the 40 the hardware was actually given never surfaces.
-    assertEquals(10.0, arm.getTarget().in(Degrees), 1e-9);
+    assertEquals(10.0, arm.getTarget().orElseThrow().in(Degrees), 1e-9);
     assertEquals(40.0, arm.getIO().m_commandedRaw.in(Degrees), 1e-9);
   }
 

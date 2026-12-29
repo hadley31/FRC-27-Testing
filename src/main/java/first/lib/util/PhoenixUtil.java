@@ -1,5 +1,6 @@
 package first.lib.util;
 
+import java.util.function.DoubleFunction;
 import java.util.function.Supplier;
 
 import org.wpilib.driverstation.DriverStationErrors;
@@ -11,7 +12,12 @@ import com.ctre.phoenix6.configs.MagnetSensorConfigs;
 import com.ctre.phoenix6.configs.Slot0Configs;
 import com.ctre.phoenix6.configs.SoftwareLimitSwitchConfigs;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
+import com.ctre.phoenix6.controls.ControlRequest;
 import com.ctre.phoenix6.controls.Follower;
+import com.ctre.phoenix6.controls.MotionMagicTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.MotionMagicVelocityTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.PositionTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.VelocityTorqueCurrentFOC;
 import com.ctre.phoenix6.hardware.CANcoder;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.FeedbackSensorSourceValue;
@@ -23,12 +29,68 @@ import first.lib.mechanism.Gains;
 public final class PhoenixUtil {
   private static final int MAX_ATTEMPTS = 5;
 
+  /** How many steps a CANcoder's {@code MagnetOffset} has to a rotation. */
+  private static final double MAGNET_OFFSET_STEPS = 4096.0;
+
   private PhoenixUtil() {
   }
 
   /** The gains held in a motor's slot. */
   public static Gains gainsOf(Slot0Configs slot) {
     return new Gains(slot.kS, slot.kV, slot.kA, slot.kG, slot.kP, slot.kI, slot.kD);
+  }
+
+  /**
+   * Refuses a motor that would not stop at either end of its mechanism's travel, by throwing.
+   *
+   * <p>Limits left out by mistake do not show until something is sent too far, so this says so as soon
+   * as the code starts, on the robot or in simulation. A mechanism that can turn for ever has none to
+   * give, and is configured with {@code ContinuousWrap} instead.
+   */
+  public static void requireTravelLimits(int motorId, TalonFXConfiguration config) {
+    var limits = config.SoftwareLimitSwitch;
+    boolean limited = limits.ReverseSoftLimitEnable && limits.ForwardSoftLimitEnable;
+
+    if (!limited && !config.ClosedLoopGeneral.ContinuousWrap) {
+      throw new IllegalArgumentException((
+          "TalonFX %d needs a soft limit at both ends of its travel. Set and enable them in the"
+              + " SoftwareLimitSwitch part of its configuration, or turn on ContinuousWrap if its"
+              + " mechanism can turn for ever.").formatted(motorId));
+    }
+  }
+
+  /**
+   * How to send a motor to a position, given in rotations of the output.
+   *
+   * <p>Along a Motion Magic profile if the motor was configured with one, and straight there if it was
+   * not. The gains belong with that choice: ones tuned behind a profile only ever see a small error, and
+   * would throw the mechanism across its whole travel if handed all of it at once.
+   */
+  public static DoubleFunction<ControlRequest> positionControl(TalonFXConfiguration config) {
+    var profile = config.MotionMagic;
+    if (profile.MotionMagicCruiseVelocity > 0 && profile.MotionMagicAcceleration > 0) {
+      var profiled = new MotionMagicTorqueCurrentFOC(0);
+      return profiled::withPosition;
+    }
+
+    var direct = new PositionTorqueCurrentFOC(0);
+    return direct::withPosition;
+  }
+
+  /**
+   * How to run a motor at a speed, given in rotations of the output per second.
+   *
+   * <p>If the motor was configured with a {@code MotionMagicAcceleration}, the speed asked of it gets there
+   * at that rate. Otherwise it is asked for the whole change at once.
+   */
+  public static DoubleFunction<ControlRequest> velocityControl(TalonFXConfiguration config) {
+    if (config.MotionMagic.MotionMagicAcceleration > 0) {
+      var ramped = new MotionMagicVelocityTorqueCurrentFOC(0);
+      return ramped::withVelocity;
+    }
+
+    var direct = new VelocityTorqueCurrentFOC(0);
+    return direct::withVelocity;
   }
 
   /**
@@ -60,26 +122,29 @@ public final class PhoenixUtil {
   }
 
   /**
-   * Configures a CANcoder and has a motor read it.
+   * Configures a CANcoder as asked, except that a magnet offset of zero means that the code does not know
+   * it. The CANcoder then keeps the one it has, because that is where its zero lives; see {@link #zero}.
    *
-   * <p>Everything is as the two configurations say, except in two ways. The CANcoder keeps the magnet
-   * offset it already has, because that is where its zero lives; see {@link #zero}. And the motor's
-   * feedback comes from this CANcoder, whatever its configuration says.
+   * @param config how the CANcoder is mounted, which is left as it is
+   */
+  public static void configureKeepingZero(CANcoder encoder, CANcoderConfiguration config) {
+    var keepingZero = config.clone();
+    keepingZero.MagnetSensor.MagnetOffset = toMagnetOffset(
+        config.MagnetSensor.MagnetOffset != 0
+            ? config.MagnetSensor.MagnetOffset
+            : refreshedMagnetConfig(encoder).MagnetOffset);
+    tryUntilOk(() -> encoder.getConfigurator().apply(keepingZero));
+  }
+
+  /**
+   * Configures a motor to read a CANcoder. Everything else is as {@code config} says, which is left as it
+   * is.
    *
-   * @param motorConfig how the mechanism is geared and limited, which is left as it is
-   * @param encoderConfig how the CANcoder is mounted, which is left as it is
    * @return what the motor was told in the end
    */
   public static TalonFXConfiguration configureFused(
-      TalonFX motor,
-      TalonFXConfiguration motorConfig,
-      CANcoder encoder,
-      CANcoderConfiguration encoderConfig) {
-    var keepingZero = encoderConfig.clone();
-    keepingZero.MagnetSensor.MagnetOffset = refreshedMagnetConfig(encoder).MagnetOffset;
-    tryUntilOk(() -> encoder.getConfigurator().apply(keepingZero));
-
-    var fused = motorConfig.clone();
+      TalonFX motor, TalonFXConfiguration config, CANcoder encoder) {
+    var fused = config.clone();
     fused.Feedback
         .withFeedbackSensorSource(FeedbackSensorSourceValue.FusedCANcoder)
         .withFeedbackRemoteSensorID(encoder.getDeviceID());
@@ -101,13 +166,24 @@ public final class PhoenixUtil {
    */
   public static double zero(CANcoder encoder, double reading, double home) {
     MagnetSensorConfigs magnet = refreshedMagnetConfig(encoder);
-    magnet.MagnetOffset = withinOneRotation(magnet.MagnetOffset - reading + home);
+    magnet.MagnetOffset = toMagnetOffset(magnet.MagnetOffset - reading + home);
 
     tryUntilOk(() -> encoder.getConfigurator().apply(magnet));
     tryUntilOk(() -> encoder.setPosition(home));
 
-    // The sign flips because MagnetOffset is added to what the sensor reports, while the offset of a
-    // ZeroableMechanismIO is taken away from it.
+    return zeroOffsetOf(magnet);
+  }
+
+  /** What a CANcoder is taking off what it reads, in its own rotations. */
+  public static double getZeroOffset(CANcoder encoder) {
+    return zeroOffsetOf(refreshedMagnetConfig(encoder));
+  }
+
+  /**
+   * The sign flips because {@code MagnetOffset} is added to what the sensor reports, while the offset of
+   * a {@code ZeroableMechanismIO} is taken away from it.
+   */
+  private static double zeroOffsetOf(MagnetSensorConfigs magnet) {
     return -magnet.MagnetOffset;
   }
 
@@ -119,7 +195,7 @@ public final class PhoenixUtil {
    */
   public static void setZeroOffset(CANcoder encoder, double offset) {
     MagnetSensorConfigs magnet = refreshedMagnetConfig(encoder);
-    magnet.MagnetOffset = withinOneRotation(-offset);
+    magnet.MagnetOffset = toMagnetOffset(-offset);
 
     tryUntilOk(() -> encoder.getConfigurator().apply(magnet));
   }
@@ -136,9 +212,17 @@ public final class PhoenixUtil {
     return magnet;
   }
 
-  /** The same place on the magnet, at most half a rotation either way. */
-  private static double withinOneRotation(double rotations) {
-    return rotations - Math.rint(rotations);
+  /**
+   * The same place on the magnet, at most half a rotation either way, on the nearest step a CANcoder can
+   * hold.
+   *
+   * <p>Phoenix drops whatever is past the last whole step, and for about half of them that includes the
+   * step itself: writing back exactly what was read comes out one lower. A zero is written back at every
+   * boot, so it would creep. A quarter of a step on top makes every one of them come out as it went in.
+   */
+  private static double toMagnetOffset(double rotations) {
+    double steps = Math.rint((rotations - Math.rint(rotations)) * MAGNET_OFFSET_STEPS);
+    return (steps + 0.25 * Math.signum(steps)) / MAGNET_OFFSET_STEPS;
   }
 
   /**

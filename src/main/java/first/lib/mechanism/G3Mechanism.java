@@ -1,5 +1,6 @@
 package first.lib.mechanism;
 
+import java.util.Optional;
 import java.util.function.Supplier;
 
 import org.littletonrobotics.junction.Logger;
@@ -42,7 +43,7 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
   private final I m_inputs;
   private final UnitDoubleConverter<U> m_measureType;
   private final TuningState<U> m_tuningState;
-  private U m_target;
+  private Optional<U> m_target = Optional.empty();
 
   /**
    * @param io the IO layer to command and read
@@ -55,7 +56,6 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
     m_io = io;
     m_inputs = inputs;
     m_measureType = measureType;
-    recordTarget(measureType.of(0.0));
 
     Gains configuredGains = io.getConfiguredGains();
     m_tuningState = new TuningState<>(getName(), measureType.of(0.0), configuredGains);
@@ -126,12 +126,12 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
   public abstract U getCurrentMeasurement();
 
   /**
-   * What this mechanism was last told to do.
+   * What this mechanism was last told to do, or empty if it has not been told anything yet.
    *
    * <p>Remembered here rather than read back from the IO as an input. Inputs are replaced from the log
    * during replay, so a changed command would be judged against the target the old code chose.
    */
-  public final U getTarget() {
+  public final Optional<U> getTarget() {
     return m_target;
   }
 
@@ -145,7 +145,7 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
   protected abstract void commandTarget(U target);
 
   private void recordTarget(U target) {
-    m_target = target;
+    m_target = Optional.of(target);
 
     // In the base unit, like the inputs it is compared with. The logger would otherwise keep whatever
     // unit each caller happened to use, and the numbers would change meaning from one to the next.
@@ -163,8 +163,9 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
     return isNear(measure, getDefaultTolerance());
   }
 
+  /** Whether this mechanism is where it was last told to be. It is not if it has not been told anything. */
   public boolean isNearTarget(U tolerance) {
-    return isNear(getTarget(), tolerance);
+    return getTarget().filter(target -> isNear(target, tolerance)).isPresent();
   }
 
   public boolean isNearTarget() {
@@ -217,11 +218,18 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
 
   public abstract U getDefaultTolerance();
 
+  /**
+   * Runs the mechanism at the setpoint and gains on the dashboard, as they are edited.
+   *
+   * <p>The setpoint starts as wherever the mechanism is, so starting this moves nothing. Any other place
+   * to start from could be one the mechanism cannot get to, or is not expected to leave for.
+   */
   public Command tuningCommand() {
     TuningState<U> tuning = getTuningState();
 
     return run(coroutine -> {
       Gains applied = null;
+      tuning.setSetpoint(getCurrentMeasurement());
 
       while (true) {
         // Compared with what was last applied, so there is one write on entry and one per edit.

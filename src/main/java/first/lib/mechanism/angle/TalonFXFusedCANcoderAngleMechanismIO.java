@@ -4,6 +4,8 @@ import static org.wpilib.units.Units.Rotations;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
+import java.util.function.DoubleFunction;
 
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
@@ -13,7 +15,7 @@ import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.CANcoderConfiguration;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
-import com.ctre.phoenix6.controls.PositionTorqueCurrentFOC;
+import com.ctre.phoenix6.controls.ControlRequest;
 import com.ctre.phoenix6.hardware.CANcoder;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
@@ -45,11 +47,9 @@ import first.lib.util.PhoenixUtil;
  *
  * <p>Two things about {@code MagnetOffset} are worth knowing. It only reaches one rotation either way,
  * and past that it lands somewhere else entirely, so {@link PhoenixUtil#zero} keeps it to the part
- * within one rotation and clears any whole ones separately. And it is quantized to 1/4096 of a rotation,
- * so the zero the sensor keeps can sit up to about 0.04 degrees from the one asked for. {@link #zero}
- * returns the value it asked for rather than reading back the rounded one, which is deliberate:
- * re-applying that same value at the next boot rounds into the same bucket, so the frame is
- * reproducible even though the number on the dashboard is a hair finer than the sensor can hold.
+ * within one rotation and clears any whole ones separately. And it only comes in steps of 1/4096 of a
+ * rotation, so the zero the sensor keeps can sit up to about 0.04 degrees from the one asked for.
+ * Putting back what {@link #zero} returned, as every boot does, lands on the same step again.
  *
  * <p>One caveat worth knowing on the field: the TalonFX's fused position tracks the rotor between
  * syncs with the CANcoder, so a freshly trimmed offset lands as the two re-sync rather than on the
@@ -75,13 +75,16 @@ public class TalonFXFusedCANcoderAngleMechanismIO implements AngleMechanismIO {
   private final StatusSignal<Angle> m_position;
   private final StatusSignal<AngularVelocity> m_angularVelocity;
 
-  private final PositionTorqueCurrentFOC m_control;
+  private final DoubleFunction<ControlRequest> m_positionControl;
 
   /**
    * Everything the motor was told about the mechanism. The travel limits never have to move, since the
    * angle the motor compares them with is already zeroed.
    */
   private final TalonFXConfiguration m_config;
+
+  /** What the CANcoder was taking off its reading once it had been configured. */
+  private final Angle m_configuredZeroOffset;
 
   /**
    * @param motorId the TalonFX's CAN id
@@ -92,7 +95,8 @@ public class TalonFXFusedCANcoderAngleMechanismIO implements AngleMechanismIO {
    *     {@code SensorToMechanismRatio} from there to the output. Which CANcoder to read is filled in
    *     from {@code encoderId}
    * @param encoderConfig how the CANcoder is mounted: which way round it counts, and where its one
-   *     rotation starts and ends. Its {@code MagnetOffset} is ignored, since that is the zero
+   *     rotation starts and ends. Its {@code MagnetOffset} is the zero to use until the mechanism has
+   *     been zeroed, or 0 to go on using whichever one the CANcoder already has
    */
   public TalonFXFusedCANcoderAngleMechanismIO(
       int motorId,
@@ -100,13 +104,37 @@ public class TalonFXFusedCANcoderAngleMechanismIO implements AngleMechanismIO {
       CANBus bus,
       TalonFXConfiguration motorConfig,
       CANcoderConfiguration encoderConfig) {
+    this(motorId, encoderId, bus, motorConfig, Optional.of(encoderConfig));
+  }
+
+  /**
+   * For a CANcoder that is already configured, in Phoenix Tuner say, and whose configuration is not known
+   * here. It is left entirely as it is.
+   *
+   * @param motorConfig as for the other constructor
+   */
+  public TalonFXFusedCANcoderAngleMechanismIO(
+      int motorId, int encoderId, CANBus bus, TalonFXConfiguration motorConfig) {
+    this(motorId, encoderId, bus, motorConfig, Optional.empty());
+  }
+
+  private TalonFXFusedCANcoderAngleMechanismIO(
+      int motorId,
+      int encoderId,
+      CANBus bus,
+      TalonFXConfiguration motorConfig,
+      Optional<CANcoderConfiguration> encoderConfig) {
+    PhoenixUtil.requireTravelLimits(motorId, motorConfig);
     m_motor = new TalonFX(motorId, bus);
     m_encoder = new CANcoder(encoderId, bus);
-    m_config = PhoenixUtil.configureFused(m_motor, motorConfig, m_encoder, encoderConfig);
+    encoderConfig.ifPresent(config -> PhoenixUtil.configureKeepingZero(m_encoder, config));
+    m_config = PhoenixUtil.configureFused(m_motor, motorConfig, m_encoder);
 
     m_position = m_motor.getPosition();
     m_angularVelocity = m_motor.getVelocity();
-    m_control = new PositionTorqueCurrentFOC(0);
+    m_positionControl = PhoenixUtil.positionControl(m_config);
+    m_configuredZeroOffset = Rotations.of(
+        PhoenixUtil.getZeroOffset(m_encoder) / m_config.Feedback.SensorToMechanismRatio);
   }
 
   /**
@@ -132,7 +160,7 @@ public class TalonFXFusedCANcoderAngleMechanismIO implements AngleMechanismIO {
 
   @Override
   public void setTargetAngle(Angle angle) {
-    m_motor.setControl(m_control.withPosition(angle));
+    m_motor.setControl(m_positionControl.apply(angle.in(Rotations)));
   }
 
   @Override
@@ -145,6 +173,11 @@ public class TalonFXFusedCANcoderAngleMechanismIO implements AngleMechanismIO {
   @Override
   public void setZeroOffset(Angle offset) {
     PhoenixUtil.setZeroOffset(m_encoder, toSensorRotations(offset));
+  }
+
+  @Override
+  public Angle getConfiguredZeroOffset() {
+    return m_configuredZeroOffset;
   }
 
   @Override

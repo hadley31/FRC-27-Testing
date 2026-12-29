@@ -3,6 +3,7 @@ package first.lib.mechanism.angularvelocity;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.RPM;
+import static org.wpilib.units.Units.RotationsPerSecond;
 
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -16,6 +17,7 @@ import org.wpilib.simulation.DriverStationSim;
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.hardware.TalonFX;
+import com.ctre.phoenix6.signals.ControlModeValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.unmanaged.Unmanaged;
 
@@ -25,6 +27,8 @@ import first.lib.mechanism.Gains;
  * Covers the second motor, against simulated ones. Two motors on one shaft that disagree about which
  * way is forward spend everything they have on each other, and all that shows is a wheel that will
  * not spin up.
+ *
+ * <p>Also covers getting to a speed gradually, for a mechanism configured to.
  */
 class TalonFXAngularVelocityMechanismIOTest {
   private static final CANBus kBus = new CANBus("sim");
@@ -99,5 +103,50 @@ class TalonFXAngularVelocityMechanismIOTest {
   @Test
   void aFollowerMountedTheSameWayRoundTurnsTheSameWay() throws InterruptedException {
     assertTrue(followerOverLeader(45, 46, MotorAlignmentValue.Aligned) > 0.5);
+  }
+
+  /**
+   * The speed the motor is holding itself to, half a second after it is asked for 30 turns a second.
+   *
+   * @param acceleration in rotations per second squared, or zero for none
+   */
+  private static double speedHeldToAfterHalfASecond(int id, double acceleration) throws InterruptedException {
+    var config = new TalonFXConfiguration();
+    config.Slot0.withKP(1);
+    config.MotionMagic.withMotionMagicAcceleration(acceleration);
+    var io = new TalonFXAngularVelocityMechanismIO(id, kBus, config);
+
+    try (var motor = new TalonFX(id, kBus)) {
+      motor.getSimState().setSupplyVoltage(12);
+      var reference = motor.getClosedLoopReference();
+      for (int i = 0; i < 100 && reference.refresh().getValue() == 0; i++) {
+        Unmanaged.feedEnable(100);
+        io.setTargetAngularVelocity(RotationsPerSecond.of(30));
+        Thread.sleep(5);
+      }
+      for (int i = 0; i < 25; i++) {
+        Unmanaged.feedEnable(100);
+        io.setTargetAngularVelocity(RotationsPerSecond.of(30));
+        Thread.sleep(20);
+      }
+      double held = reference.refresh().getValue();
+
+      io.halt();
+      Thread.sleep(100);
+      assertEquals(ControlModeValue.NeutralOut, motor.getControlMode().refresh().getValue(),
+          "stopping is not ramped");
+      return held;
+    }
+  }
+
+  @Test
+  void aConfiguredAccelerationRampsTheSpeed() throws InterruptedException {
+    // Half a second at 20 per second squared, and however late the computer was in getting there.
+    assertEquals(11, speedHeldToAfterHalfASecond(47, 20), 4);
+  }
+
+  @Test
+  void withoutOneTheWholeSpeedIsAskedForAtOnce() throws InterruptedException {
+    assertEquals(30, speedHeldToAfterHalfASecond(48, 0), 0.1);
   }
 }

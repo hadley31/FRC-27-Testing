@@ -88,9 +88,13 @@ class TalonFXPositionMechanismIOTest {
     s_motor.getSimState().setRotorVelocity(rotationsPerSecond * kGearRatio);
   }
 
+  /** With limits further out than any of these goes, since there have to be some. */
   private static TalonFXConfiguration geared() {
     var config = new TalonFXConfiguration();
     config.Feedback.withSensorToMechanismRatio(kGearRatio);
+    config.SoftwareLimitSwitch
+        .withReverseSoftLimitThreshold(-1000).withReverseSoftLimitEnable(true)
+        .withForwardSoftLimitThreshold(1000).withForwardSoftLimitEnable(true);
     return config;
   }
 
@@ -98,8 +102,8 @@ class TalonFXPositionMechanismIOTest {
   private static TalonFXConfiguration limited() {
     var config = geared();
     config.SoftwareLimitSwitch
-        .withReverseSoftLimitThreshold(0).withReverseSoftLimitEnable(true)
-        .withForwardSoftLimitThreshold(10).withForwardSoftLimitEnable(true);
+        .withReverseSoftLimitThreshold(0)
+        .withForwardSoftLimitThreshold(10);
     return config;
   }
 

@@ -5,6 +5,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Rotations;
 
+import java.util.function.DoublePredicate;
+
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -187,9 +189,8 @@ class TalonFXAngleMechanismIOTest {
 
   @Test
   void gravityIsWorkedOutFromTheZero() throws InterruptedException {
-    var config = new TalonFXConfiguration();
-    config.Feedback.withSensorToMechanismRatio(kGearRatio);
-    config.Slot0.withGravityType(GravityTypeValue.Arm_Cosine).withKG(10);
+    var config = limitedTo(Degrees.of(-90), Degrees.of(90));
+    config.Slot0.withKG(10);
     var io = new TalonFXAngleMechanismIO(kMotorId, kBus, config);
 
     // Level, with a motor that has counted a quarter turn. By its own count the arm points straight up
@@ -208,6 +209,50 @@ class TalonFXAngleMechanismIOTest {
       feedforward.refresh();
     }
     assertTrue(feedforward.getValue() > 9.9, "a level arm should get all 10 A, but got " + feedforward);
+  }
+
+  /** Where the motor's controller is aiming for a moment after being sent a whole turn away. */
+  private static double aimedAtSoonAfterBeingSentATurnAway(TalonFXConfiguration config)
+      throws InterruptedException {
+    var io = new TalonFXAngleMechanismIO(kMotorId, kBus, config);
+    assertReads(io, Degrees.of(0));
+
+    setEnabled(true);
+    // To where it already is first, since the motor still reports what the last test had it aim for.
+    aimAt(io, Rotations.of(0), reference -> Math.abs(reference) < 0.01);
+    return aimAt(io, Rotations.of(1), reference -> reference > 0.05);
+  }
+
+  /** Sends the motor to {@code target} until its controller is aiming for what {@code done} accepts. */
+  private static double aimAt(TalonFXAngleMechanismIO io, Angle target, DoublePredicate done)
+      throws InterruptedException {
+    var reference = s_motor.getClosedLoopReference();
+    for (int i = 0; i < 100; i++) {
+      Unmanaged.feedEnable(100);
+      io.setTargetAngle(target);
+      Thread.sleep(10);
+      reference.refresh();
+      if (done.test(reference.getValue())) {
+        break;
+      }
+    }
+    return reference.getValue();
+  }
+
+  @Test
+  void aMotorWithoutAProfileGoesStraightForTheTarget() throws InterruptedException {
+    assertEquals(1, aimedAtSoonAfterBeingSentATurnAway(
+        limitedTo(Rotations.of(-2), Rotations.of(2))), 1e-3);
+  }
+
+  @Test
+  void aMotorWithAProfileIsLedThere() throws InterruptedException {
+    var config = limitedTo(Rotations.of(-2), Rotations.of(2));
+    config.MotionMagic.withMotionMagicCruiseVelocity(0.5).withMotionMagicAcceleration(5);
+
+    // Two seconds for the whole turn, so it has a long way to go yet.
+    double reference = aimedAtSoonAfterBeingSentATurnAway(config);
+    assertTrue(reference > 0.04 && reference < 0.5, "aiming for " + reference);
   }
 
   @Test
@@ -231,7 +276,7 @@ class TalonFXAngleMechanismIOTest {
 
   @Test
   void theConfiguredGainsAreTheOnesInTheCodeWhateverHasBeenTuned() {
-    var config = new TalonFXConfiguration();
+    var config = limitedTo(Degrees.of(0), Degrees.of(40));
     config.Slot0.withKS(1).withKV(2).withKA(3).withKG(4).withKP(5).withKI(6).withKD(7);
     var io = new TalonFXAngleMechanismIO(kMotorId, kBus, config);
 

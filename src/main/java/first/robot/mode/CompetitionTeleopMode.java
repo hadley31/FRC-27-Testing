@@ -1,16 +1,25 @@
 package first.robot.mode;
 
+import java.util.LinkedHashMap;
+import java.util.Map;
+import java.util.function.BooleanSupplier;
+import java.util.function.DoubleSupplier;
+
 import org.wpilib.command3.Command;
 import org.wpilib.command3.Scheduler;
 import org.wpilib.command3.StateMachine;
+import org.wpilib.command3.StateMachine.State;
+import org.wpilib.math.filter.SlewRateLimiter;
 import org.wpilib.opmode.PeriodicOpMode;
 import org.wpilib.opmode.Teleop;
 
 import first.lib.command3.ButtonTransitions;
 import first.robot.Robot;
 import first.robot.command.RobotCommandFactory;
+import first.robot.command.RobotCommandFactory.SetpointShot;
 import first.robot.mechanism.drive.DriveHeadingController;
 import first.robot.oi.CompetitionDriverControls;
+import first.robot.oi.TrimControls;
 import first.robot.util.Constants;
 import first.robot.util.SwerveInputStream;
 import first.robot.util.Tuning;
@@ -33,23 +42,32 @@ import first.robot.util.Tuning;
  */
 @Teleop(name = "Competition Teleop")
 public class CompetitionTeleopMode extends PeriodicOpMode {
+  /** How fast the robot drives while it shoots at the hub, as a part of its full speed. */
+  private static final double kShootingDriveScale = 0.25;
+
+  /** How quickly the sticks may move while it does, in full travels per second. */
+  private static final double kShootingStickRate = 1.0;
+
   private final Robot m_robot;
   private final CompetitionDriverControls m_driverControls;
+  private final TrimControls m_trimControls;
   private final RobotCommandFactory m_robotCommands;
   private final StateMachine m_stateMachine;
   private final Command m_teleopCommand;
+  private boolean m_isShooting = false;
 
   public CompetitionTeleopMode(Robot robot) {
     m_robot = robot;
     m_driverControls = new CompetitionDriverControls(0);
+    m_trimControls = new TrimControls(1);
 
     SwerveInputStream swerveInputStream = SwerveInputStream.of(
         robot.state::getRobotPose,
         new DriveHeadingController(
             Constants.DriveConstants.kMaxAngularVelocity, "SwerveInputStream/Teleop"),
-        m_driverControls::getDriveForward,
-        m_driverControls::getDriveLeft,
-        m_driverControls::getDriveRotate);
+        steadyWhileShooting(m_driverControls::getDriveForward),
+        steadyWhileShooting(m_driverControls::getDriveLeft),
+        () -> m_driverControls.getDriveRotate() * (isShootingAtHub() ? kShootingDriveScale : 1.0));
 
     // Built from the driver's stream, so a command that aims the chassis for the robot still leaves
     // translation under the driver's hand rather than freezing them in place while it turns.
@@ -60,6 +78,7 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
         robot.hood,
         robot.flywheel,
         robot.feeder,
+        robot.indexer,
         robot.intakePivot,
         robot.intakeRollers,
         swerveInputStream);
@@ -71,6 +90,7 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
     robot.intakePivot.setDefaultCommand(m_robotCommands.stowIntakePivot());
     robot.intakeRollers.setDefaultCommand(m_robotCommands.haltIntakeRollers());
     robot.feeder.setDefaultCommand(m_robotCommands.haltFeeder());
+    robot.indexer.setDefaultCommand(m_robotCommands.haltIndexer());
     robot.turret.setDefaultCommand(m_robotCommands.trackHubWithTurret());
     robot.hood.setDefaultCommand(m_robotCommands.stowHood());
     robot.flywheel.setDefaultCommand(m_robotCommands.haltFlywheel());
@@ -107,6 +127,22 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
       m_driverControls.toggleFixedTurretMode().onTrue(toggleFixedTurretMode());
       m_driverControls.resetHeading().onTrue(resetHeading());
 
+      // Alongside whatever mode the robot is in, rather than modes of their own.
+      m_driverControls.unjam().whileTrue(m_robotCommands.unjam());
+      m_driverControls.feedRegardless().whileTrue(m_robotCommands.feedFuelRegardless());
+
+      m_driverControls.increaseFlywheelSpeed().onTrue(m_robotCommands.trimFlywheel(1));
+      m_driverControls.decreaseFlywheelSpeed().onTrue(m_robotCommands.trimFlywheel(-1));
+      m_driverControls.aimFurtherLeft().onTrue(m_robotCommands.trimTurret(1));
+      m_driverControls.aimFurtherRight().onTrue(m_robotCommands.trimTurret(-1));
+
+      m_trimControls.increaseFlywheelSpeed().onTrue(m_robotCommands.trimFlywheel(1));
+      m_trimControls.decreaseFlywheelSpeed().onTrue(m_robotCommands.trimFlywheel(-1));
+      m_trimControls.increaseHoodAngle().onTrue(m_robotCommands.trimHood(1));
+      m_trimControls.decreaseHoodAngle().onTrue(m_robotCommands.trimHood(-1));
+      m_trimControls.increaseTimeOfFlight().onTrue(m_robotCommands.trimTimeOfFlight(1));
+      m_trimControls.decreaseTimeOfFlight().onTrue(m_robotCommands.trimTimeOfFlight(-1));
+
       coroutine.await(m_stateMachine);
     }).named("Competition Teleop");
   }
@@ -122,25 +158,82 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
         .named("Reset Heading");
   }
 
+  /** A shot at the hub is thrown off by the robot changing speed under it. A pass can stand it. */
+  private boolean isShootingAtHub() {
+    return m_isShooting && !m_robot.state.isPassing();
+  }
+
+  /** One of the translation sticks, slowed down and kept from jumping about while the robot shoots. */
+  private DoubleSupplier steadyWhileShooting(DoubleSupplier stick) {
+    var limiter = new SlewRateLimiter(kShootingStickRate);
+
+    return () -> {
+      double value = stick.getAsDouble();
+      // Kept up to date all the time, so that it knows where the stick has been when a shot starts.
+      double limited = limiter.calculate(value);
+
+      // Letting go still stops the robot at once.
+      return isShootingAtHub() && value != 0 ? limited * kShootingDriveScale : value;
+    };
+  }
+
+  /**
+   * The modes the robot can be in, each with the button that leads to it from every other one.
+   *
+   * <p>A shot takes two modes and two presses of its button: the first aims and gets the flywheel up to
+   * speed, and the second lets the fuel go once everything is ready.
+   */
   private StateMachine buildStateMachine() {
     var stateMachine = new StateMachine("Driver Controls State Machine");
+    var buttons = new LinkedHashMap<State, BooleanSupplier>();
 
     /*
      * DEFINE STATES
      */
+    // First, because its two buttons are also the ones for stowing and for the close shot.
+    buttons.put(
+        stateMachine.addState(m_robotCommands.defend()), m_driverControls.setModeToDefend());
+
     var stowState = stateMachine.addState(m_robotCommands.stowAllMechanisms());
-    var intakeState = stateMachine.addState(m_robotCommands.intakeFuel());
-    var revFlywheelState = stateMachine.addState(m_robotCommands.autoAim());
-    var autoAimAndShootState = stateMachine.addState(m_robotCommands.autoAimAndShoot());
+    buttons.put(stowState, m_driverControls.setModeToStow());
+    buttons.put(
+        stateMachine.addState(m_robotCommands.intakeFuel()), m_driverControls.setModeToIntake());
+
+    var shots = new LinkedHashMap<State, State>();
+    addShot(stateMachine, shots, buttons, m_driverControls.setModeToScore(),
+        Command.parallel(m_robotCommands.autoAim(), m_robotCommands.shakeIntake())
+            .named("Prepare To Score"),
+        Command.parallel(m_robotCommands.autoAimAndShoot(), m_robotCommands.shakeIntake())
+            .named("Score"));
+    addShot(stateMachine, shots, buttons, m_driverControls.setModeToScoreAndIntake(),
+        Command.parallel(m_robotCommands.autoAim(), m_robotCommands.intakeFuel())
+            .named("Prepare To Score While Intaking"),
+        Command.parallel(m_robotCommands.autoAimAndShoot(), m_robotCommands.intakeFuel())
+            .named("Score While Intaking"));
+    addShot(stateMachine, shots, buttons, m_driverControls.setModeToCloseShot(),
+        m_robotCommands.prepareSetpointShot(SetpointShot.kClose),
+        m_robotCommands.shootSetpointShot(SetpointShot.kClose));
+    addShot(stateMachine, shots, buttons, m_driverControls.setModeToFullFieldPass(),
+        m_robotCommands.prepareSetpointShot(SetpointShot.kFullFieldPass),
+        m_robotCommands.shootSetpointShot(SetpointShot.kFullFieldPass));
 
     /*
      * DEFINE TRANSITIONS
-    */
-    stateMachine.switchFromAny().to(stowState).when(m_driverControls.setModeToStow());
-    ButtonTransitions.switchOnPress(stowState, intakeState, m_driverControls.setModeToIntake());
-    ButtonTransitions.switchOnPress(stowState, revFlywheelState, m_driverControls.setModeToScore());
-    ButtonTransitions.switchOnPress(
-        revFlywheelState, autoAimAndShootState, m_driverControls.setModeToScore());
+     */
+    buttons.forEach((to, button) -> {
+      buttons.keySet().stream()
+          .filter(from -> from != to)
+          .forEach(from -> ButtonTransitions.switchOnPress(from, to, button));
+
+      // From a shot being taken as well, but its own button is not a way to stop it.
+      shots.forEach((preparing, shooting) -> {
+        if (preparing == to) {
+          ButtonTransitions.switchOnPress(preparing, shooting, button);
+        } else {
+          ButtonTransitions.switchOnPress(shooting, to, button);
+        }
+      });
+    });
 
     /*
      * DEFINE INITIAL STATE
@@ -148,5 +241,25 @@ public class CompetitionTeleopMode extends PeriodicOpMode {
     stateMachine.setInitialState(stowState);
 
     return stateMachine;
+  }
+
+  /**
+   * @param shots gets the state that prepares the shot, with the one that takes it
+   * @param buttons gets the state that prepares the shot, with its button
+   */
+  private void addShot(
+      StateMachine stateMachine,
+      Map<State, State> shots,
+      Map<State, BooleanSupplier> buttons,
+      BooleanSupplier button,
+      Command prepare,
+      Command shoot) {
+    var preparing = stateMachine.addState(prepare);
+    var shooting = stateMachine.addState(shoot);
+    shooting.onEnter(() -> m_isShooting = true);
+    shooting.onExit(() -> m_isShooting = false);
+
+    shots.put(preparing, shooting);
+    buttons.put(preparing, button);
   }
 }

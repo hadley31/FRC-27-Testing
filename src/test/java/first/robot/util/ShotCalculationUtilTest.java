@@ -1,9 +1,11 @@
 package first.robot.util;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static first.robot.util.ShotProfileTable.row;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.Feet;
+import static org.wpilib.units.Units.Meters;
 import static org.wpilib.units.Units.RPM;
 import static org.wpilib.units.Units.Seconds;
 
@@ -21,10 +23,9 @@ import first.lib.util.InterpolatingMeasureTreeMap;
  * are easy to state by hand: a stationary shot aims at 0 degrees, and a shot taken while strafing in
  * +Y must lead against that motion, i.e. turn negative.
  *
- * <p>Ranges are kept inside the interior of {@link ShotProfile#kScoring}'s table, which spans 4-25 ft
- * (about 1.2 m to 7.6 m) on all three curves. Outside it the interpolator clamps to an endpoint and
- * every comparison below would collapse to an equality. The curves are also flat in places — the hood
- * does not move past 12 ft — so the fixtures stay in the 2 m to 5 m band where all three still change.
+ * <p>The table is made up, so that retuning the robot's own changes nothing here. It spans 4-25 ft
+ * (about 1.2 m to 7.6 m), and all three curves rise the whole way. Outside it the interpolator clamps to
+ * an endpoint and every comparison below would collapse to an equality, so the fixtures stay inside.
  */
 class ShotCalculationUtilTest {
   private static final double kEpsilonDegrees = 1e-6;
@@ -35,6 +36,12 @@ class ShotCalculationUtilTest {
   /** 4 m downrange at turret height: ~13.1 ft, comfortably inside every table. */
   private static final Translation3d kTarget = new Translation3d(4.0, 0.0, 1.0);
 
+  private static final ShotProfile kProfile = ShotProfileTable.of(
+      row(4.0, 0.9, 0.0, 1500.0),
+      row(10.0, 1.3, 10.0, 1900.0),
+      row(25.0, 1.6, 20.0, 2700.0))
+      .toProfile(Seconds.of(0.03));
+
   /** The calculator as the robot runs it, with velocity compensation on. */
   private static final ShotCalculationUtil kCompensating = new ShotCalculationUtil(() -> true);
 
@@ -44,7 +51,7 @@ class ShotCalculationUtilTest {
   private static ShotParameters shotWith(
       Translation3d turretPosition, Rotation2d robotRotation, ChassisVelocities velocity) {
     return kCompensating.calculateShot(
-        new TurretSnapshot(turretPosition, robotRotation, velocity), kTarget, ShotProfile.kScoring);
+        new TurretSnapshot(turretPosition, robotRotation, velocity), kTarget, kProfile, ShotTrim.kNone);
   }
 
   private static ShotParameters movingAt(ChassisVelocities velocity) {
@@ -88,7 +95,7 @@ class ShotCalculationUtilTest {
     var elevated = kCompensating.calculateShot(
         new TurretSnapshot(new Translation3d(0.0, 0.0, 2.0), Rotation2d.ZERO, new ChassisVelocities()),
         new Translation3d(4.0, 0.0, 0.0),
-        ShotProfile.kScoring);
+        kProfile, ShotTrim.kNone);
 
     assertTrue(
         elevated.targetFlywheelSpeed().gt(stationary().targetFlywheelSpeed()),
@@ -183,23 +190,23 @@ class ShotCalculationUtilTest {
         InterpolatingMeasureTreeMap.distanceToTime()
             .put(Feet.of(0), Seconds.of(2.8))
             .put(Feet.of(100), Seconds.of(2.8)),
-        ShotProfile.kScoring.hoodAngle(),
-        ShotProfile.kScoring.flywheelVelocity());
+        kProfile.hoodAngle(),
+        kProfile.flywheelVelocity());
 
     var fastProfile = new ShotProfile(
         Seconds.of(0.03),
         InterpolatingMeasureTreeMap.distanceToTime()
             .put(Feet.of(0), Seconds.of(1.4))
             .put(Feet.of(100), Seconds.of(1.4)),
-        ShotProfile.kScoring.hoodAngle(),
-        ShotProfile.kScoring.flywheelVelocity());
+        kProfile.hoodAngle(),
+        kProfile.flywheelVelocity());
 
     var snapshot = new TurretSnapshot(
         kTurretPosition, Rotation2d.ZERO, new ChassisVelocities(0.0, 2.0, 0.0));
 
-    double slowLead = kCompensating.calculateShot(snapshot, kTarget, slowProfile)
+    double slowLead = kCompensating.calculateShot(snapshot, kTarget, slowProfile, ShotTrim.kNone)
         .targetTurretAngle().in(Degrees);
-    double fastLead = kCompensating.calculateShot(snapshot, kTarget, fastProfile)
+    double fastLead = kCompensating.calculateShot(snapshot, kTarget, fastProfile, ShotTrim.kNone)
         .targetTurretAngle().in(Degrees);
 
     // atan2 is not linear, so assert ordering and the exact geometry rather than a ratio.
@@ -213,8 +220,8 @@ class ShotCalculationUtilTest {
     var snapshot = new TurretSnapshot(
         kTurretPosition, Rotation2d.ZERO, new ChassisVelocities(0.0, 2.0, 0.0));
 
-    var compensated = kCompensating.calculateShot(snapshot, kTarget, ShotProfile.kScoring);
-    var uncompensated = kUncompensated.calculateShot(snapshot, kTarget, ShotProfile.kScoring);
+    var compensated = kCompensating.calculateShot(snapshot, kTarget, kProfile, ShotTrim.kNone);
+    var uncompensated = kUncompensated.calculateShot(snapshot, kTarget, kProfile, ShotTrim.kNone);
 
     assertTrue(
         compensated.targetTurretAngle().in(Degrees) < -1.0,
@@ -239,10 +246,10 @@ class ShotCalculationUtilTest {
     var snapshot = new TurretSnapshot(
         kTurretPosition, Rotation2d.ZERO, new ChassisVelocities(0.0, 2.0, 0.0));
 
-    double leading = calculator.calculateShot(snapshot, kTarget, ShotProfile.kScoring)
+    double leading = calculator.calculateShot(snapshot, kTarget, kProfile, ShotTrim.kNone)
         .targetTurretAngle().in(Degrees);
     live[0] = false;
-    double straight = calculator.calculateShot(snapshot, kTarget, ShotProfile.kScoring)
+    double straight = calculator.calculateShot(snapshot, kTarget, kProfile, ShotTrim.kNone)
         .targetTurretAngle().in(Degrees);
 
     assertTrue(leading < -1.0, "sanity: should lead while the toggle is on");
@@ -263,6 +270,58 @@ class ShotCalculationUtilTest {
     }
   }
 
+  @Test
+  void theFlightTimeIsLookedUpByTheSameRangeAsEverythingElse() {
+    // 4 m away and 3 m up is 5 m, over which fuel is in the air for longer than over 4.
+    var snapshot = new TurretSnapshot(
+        new Translation3d(), Rotation2d.ZERO, new ChassisVelocities(0.0, 0.1, 0.0));
+    var parameters = kCompensating.calculateShot(
+        snapshot, new Translation3d(4.0, 0.0, 3.0), kProfile, ShotTrim.kNone);
+
+    double seconds = kProfile.timeOfFlight().get(Meters.of(5.0)).in(Seconds);
+    assertEquals(
+        Math.toDegrees(Math.atan2(-0.1 * seconds, 4.0)),
+        parameters.targetTurretAngle().in(Degrees),
+        1e-3);
+  }
+
+  @Test
+  void theTrimsAreAppliedToWhatTheTablesSay() {
+    var snapshot = new TurretSnapshot(
+        kTurretPosition, Rotation2d.ZERO, new ChassisVelocities());
+    var trimmed = kCompensating.calculateShot(
+        snapshot, kTarget, kProfile, new ShotTrim(1.05, Degrees.of(-0.5), Degrees.of(2), 0.5));
+
+    assertEquals(2.0, trimmed.targetTurretAngle().in(Degrees), kEpsilonDegrees);
+    assertEquals(
+        stationary().targetHoodAngle().in(Degrees) - 0.5,
+        trimmed.targetHoodAngle().in(Degrees),
+        kEpsilonDegrees);
+    assertEquals(
+        stationary().targetFlywheelSpeed().in(RPM) * 1.05,
+        trimmed.targetFlywheelSpeed().in(RPM),
+        1e-6);
+  }
+
+  @Test
+  void trimmingTheFlightTimeChangesHowFarAMovingShotLeads() {
+    var profile = new ShotProfile(
+        Seconds.of(0.03),
+        InterpolatingMeasureTreeMap.distanceToTime()
+            .put(Feet.of(0), Seconds.of(1.0))
+            .put(Feet.of(100), Seconds.of(1.0)),
+        kProfile.hoodAngle(),
+        kProfile.flywheelVelocity());
+    var snapshot = new TurretSnapshot(
+        kTurretPosition, Rotation2d.ZERO, new ChassisVelocities(0.0, 2.0, 0.0));
+
+    double lead = kCompensating.calculateShot(
+        snapshot, kTarget, profile, new ShotTrim(1.0, Degrees.zero(), Degrees.zero(), 0.9))
+        .targetTurretAngle().in(Degrees);
+
+    assertEquals(Math.toDegrees(Math.atan2(-2.0 * 0.9, 4.0)), lead, 1e-9);
+  }
+
   // MARK: - Chassis aiming (fixed turret)
 
   @Test
@@ -273,7 +332,7 @@ class ShotCalculationUtilTest {
     // parallax the real robot sees is absent and this must come out exactly zero.
     var snapshot = new TurretSnapshot(
         kTurretPosition, Rotation2d.CCW_90DEG, new ChassisVelocities());
-    var parameters = kCompensating.calculateShot(snapshot, kTarget, ShotProfile.kScoring);
+    var parameters = kCompensating.calculateShot(snapshot, kTarget, kProfile, ShotTrim.kNone);
 
     var heading = ShotCalculationUtil.chassisHeadingForTurretBore(
         snapshot, parameters, Degrees.zero());
@@ -286,7 +345,7 @@ class ShotCalculationUtilTest {
   @Test
   void chassisHeadingIsTheBoreBearingWhenTheTurretParksAtZero() {
     var snapshot = new TurretSnapshot(kTurretPosition, Rotation2d.ZERO, new ChassisVelocities());
-    var parameters = kCompensating.calculateShot(snapshot, kTarget, ShotProfile.kScoring);
+    var parameters = kCompensating.calculateShot(snapshot, kTarget, kProfile, ShotTrim.kNone);
 
     // Target is due +X and the chassis already faces it, so there is nothing to turn.
     assertEquals(
@@ -301,7 +360,7 @@ class ShotCalculationUtilTest {
     // A bore parked 30 degrees CCW of the chassis needs the chassis 30 degrees CW of the bearing to
     // put the bore on it. This is what makes the parked angle safe to retune.
     var snapshot = new TurretSnapshot(kTurretPosition, Rotation2d.ZERO, new ChassisVelocities());
-    var parameters = kCompensating.calculateShot(snapshot, kTarget, ShotProfile.kScoring);
+    var parameters = kCompensating.calculateShot(snapshot, kTarget, kProfile, ShotTrim.kNone);
 
     assertEquals(
         -30.0,
@@ -316,7 +375,7 @@ class ShotCalculationUtilTest {
     // chassis inherits the compensation rather than recomputing a stationary bearing.
     var snapshot = new TurretSnapshot(
         kTurretPosition, Rotation2d.ZERO, new ChassisVelocities(0.0, 2.0, 0.0));
-    var parameters = kCompensating.calculateShot(snapshot, kTarget, ShotProfile.kScoring);
+    var parameters = kCompensating.calculateShot(snapshot, kTarget, kProfile, ShotTrim.kNone);
 
     var heading = ShotCalculationUtil.chassisHeadingForTurretBore(
         snapshot, parameters, Degrees.zero());
