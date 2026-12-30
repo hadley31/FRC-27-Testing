@@ -1,5 +1,8 @@
 package first.lib.mechanism;
 
+import static org.wpilib.units.Units.Amps;
+import static org.wpilib.units.Units.Volts;
+
 import java.util.Optional;
 import java.util.function.Supplier;
 
@@ -11,6 +14,8 @@ import org.wpilib.command3.NeedsNameBuilderStage;
 import org.wpilib.command3.Trigger;
 import org.wpilib.tunable.Tunables;
 import org.wpilib.units.Measure;
+import org.wpilib.units.measure.Current;
+import org.wpilib.units.measure.Voltage;
 
 import first.lib.tuning.TuningState;
 import first.lib.util.UnitDoubleConverter;
@@ -39,6 +44,12 @@ import first.lib.util.UnitDoubleConverter;
  */
 public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends LoggableInputs, U extends Measure<?>>
     implements Mechanism, LoggedComponent<T, I> {
+  // What the motor can be asked to do, as it appears in the log, and where the number asked for goes.
+  private static final String kTarget = "Target";
+  private static final String kVoltage = "Voltage";
+  private static final String kCurrent = "Current";
+  private static final String kHalt = "Halt";
+
   private final T m_io;
   private final I m_inputs;
   private final UnitDoubleConverter<U> m_measureType;
@@ -126,7 +137,8 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
   public abstract U getCurrentMeasurement();
 
   /**
-   * What this mechanism was last told to do, or empty if it has not been told anything yet.
+   * Where this mechanism is being sent, or empty if it is not being sent anywhere: it has not been told
+   * to do anything yet, it has been halted, or its motor was given an output of its own to run at.
    *
    * <p>Remembered here rather than read back from the IO as an input. Inputs are replaced from the log
    * during replay, so a changed command would be judged against the target the old code chose.
@@ -137,24 +149,51 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
 
   /** Sends the mechanism to {@code target}. */
   public void setTarget(U target) {
-    recordTarget(target);
+    recordRequest(kTarget, Optional.of(target));
+    // In the base unit, like the inputs it is compared with. The logger would otherwise keep whatever
+    // unit each caller happened to use, and the numbers would change meaning from one to the next.
+    Logger.recordOutput(
+        getLogPrefix() + "/" + kTarget, target.baseUnitMagnitude(), target.baseUnit());
+
     commandTarget(target);
   }
 
   /** Hands a target to the IO. Called by {@link #setTarget}, which is what everything else uses. */
   protected abstract void commandTarget(U target);
 
-  private void recordTarget(U target) {
-    m_target = Optional.of(target);
-
-    // In the base unit, like the inputs it is compared with. The logger would otherwise keep whatever
-    // unit each caller happened to use, and the numbers would change meaning from one to the next.
-    Logger.recordOutput(
-        getLogPrefix() + "/Target", target.baseUnitMagnitude(), target.baseUnit());
+  /**
+   * Runs the motor on a fixed voltage, instead of sending the mechanism anywhere. For moving it by hand or
+   * up against a stop, where the voltage also limits how fast it goes.
+   */
+  public void setVoltage(Voltage voltage) {
+    recordRequest(kVoltage, Optional.empty());
+    Logger.recordOutput(getLogPrefix() + "/" + kVoltage, voltage.in(Volts), Volts);
+    getIO().setVoltage(voltage);
   }
 
+  /**
+   * Runs the motor on a fixed current, instead of sending the mechanism anywhere. For finding out what it
+   * takes to move it, in the unit its gains are in. Nothing here limits how fast it goes.
+   */
+  public void setCurrent(Current current) {
+    recordRequest(kCurrent, Optional.empty());
+    Logger.recordOutput(getLogPrefix() + "/" + kCurrent, current.in(Amps), Amps);
+    getIO().setCurrent(current);
+  }
+
+  /** Stops the motor. The mechanism is then not being sent anywhere, so it is not on target either. */
   public void halt() {
+    recordRequest(kHalt, Optional.empty());
     getIO().halt();
+  }
+
+  /**
+   * @param kind what the motor is doing now, for the log. The numbers logged for the other kinds stay as
+   *     they last were, so nothing else would say which of them is in force
+   */
+  private void recordRequest(String kind, Optional<U> target) {
+    m_target = target;
+    Logger.recordOutput(getLogPrefix() + "/Request", kind);
   }
 
   public abstract boolean isNear(U measure, U tolerance);
@@ -163,7 +202,7 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
     return isNear(measure, getDefaultTolerance());
   }
 
-  /** Whether this mechanism is where it was last told to be. It is not if it has not been told anything. */
+  /** Whether this mechanism is where it is being sent. It is not if it is not being sent anywhere. */
   public boolean isNearTarget(U tolerance) {
     return getTarget().filter(target -> isNear(target, tolerance)).isPresent();
   }
@@ -207,6 +246,40 @@ public abstract class G3Mechanism<T extends G3MechanismIO<I>, I extends Loggable
 
   public NeedsNameBuilderStage setTargetCommand(U target) {
     return setTargetCommand(() -> target);
+  }
+
+  /**
+   * Runs the motor on a voltage until the command ends, and then stops it. The stopping is done with
+   * {@code whenExited}, so giving the command another of those replaces it.
+   */
+  public NeedsNameBuilderStage setVoltageCommand(Supplier<Voltage> voltageSupplier) {
+    return run(coroutine -> {
+      while (true) {
+        setVoltage(voltageSupplier.get());
+        coroutine.yield();
+      }
+    }).whenExited(this::halt);
+  }
+
+  public NeedsNameBuilderStage setVoltageCommand(Voltage voltage) {
+    return setVoltageCommand(() -> voltage);
+  }
+
+  /**
+   * Runs the motor on a current until the command ends, and then stops it. The stopping is done with
+   * {@code whenExited}, so giving the command another of those replaces it.
+   */
+  public NeedsNameBuilderStage setCurrentCommand(Supplier<Current> currentSupplier) {
+    return run(coroutine -> {
+      while (true) {
+        setCurrent(currentSupplier.get());
+        coroutine.yield();
+      }
+    }).whenExited(this::halt);
+  }
+
+  public NeedsNameBuilderStage setCurrentCommand(Current current) {
+    return setCurrentCommand(() -> current);
   }
 
   public Command haltCommand() {

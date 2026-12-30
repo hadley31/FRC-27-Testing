@@ -105,11 +105,11 @@ class CompetitionTeleopModeTest {
     var hoodFeedback = MechanismConstants.hoodConfig().Feedback;
 
     while (!Thread.currentThread().isInterrupted()) {
-      robot.flywheel.getTarget().ifPresent(flywheel::setRotorVelocity);
-      // Halting leaves the target as it was, so that does not say whether the motor is on.
+      flywheel.setRotorVelocity(robot.flywheel.getTarget().orElse(RPM.zero()));
+      // Asked of the motor as well, so that a feeder that only thinks it is on does not count.
       boolean feeding = kTurning.contains(feederMotor.getControlMode().refresh().getValue());
-      robot.feeder.getTarget().ifPresent(
-          target -> feeder.setRotorVelocity(target.times(feeding ? feederRatio : 0)));
+      feeder.setRotorVelocity(
+          robot.feeder.getTarget().filter(target -> feeding).orElse(RPM.zero()).times(feederRatio));
       // Where the turret was when the robot was switched on is its home.
       robot.turret.getTarget().ifPresent(target -> turret.setRawRotorPosition(
           target.minus(MechanismConstants.kTurretHomeAngle).times(turretRatio)));

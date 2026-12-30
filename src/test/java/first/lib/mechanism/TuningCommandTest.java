@@ -18,6 +18,8 @@ import org.wpilib.driverstation.internal.DriverStationBackend;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.units.measure.Angle;
+import org.wpilib.units.measure.Current;
+import org.wpilib.units.measure.Voltage;
 
 import first.lib.mechanism.angle.AngleMechanism;
 import first.lib.mechanism.angle.AngleMechanismIO;
@@ -73,6 +75,14 @@ class TuningCommandTest {
     @Override
     public void setGains(Gains gains) {
       m_gains.add(gains);
+    }
+
+    @Override
+    public void setVoltage(Voltage voltage) {
+    }
+
+    @Override
+    public void setCurrent(Current current) {
     }
 
     @Override

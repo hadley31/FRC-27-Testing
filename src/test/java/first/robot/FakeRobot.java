@@ -12,8 +12,10 @@ import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.units.Units;
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
+import org.wpilib.units.measure.Current;
 import org.wpilib.units.measure.Force;
 import org.wpilib.units.measure.LinearVelocity;
+import org.wpilib.units.measure.Voltage;
 
 import first.lib.mechanism.Gains;
 import first.lib.mechanism.angle.AngleMechanismIO;
@@ -191,6 +193,14 @@ public final class FakeRobot {
     }
 
     @Override
+    public void setVoltage(Voltage voltage) {
+    }
+
+    @Override
+    public void setCurrent(Current current) {
+    }
+
+    @Override
     public void halt() {
     }
   }
@@ -214,6 +224,14 @@ public final class FakeRobot {
 
     @Override
     public void setGains(Gains gains) {
+    }
+
+    @Override
+    public void setVoltage(Voltage voltage) {
+    }
+
+    @Override
+    public void setCurrent(Current current) {
     }
 
     @Override

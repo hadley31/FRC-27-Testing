@@ -11,13 +11,17 @@ import java.util.function.DoubleFunction;
 
 import org.wpilib.units.measure.Angle;
 import org.wpilib.units.measure.AngularVelocity;
+import org.wpilib.units.measure.Current;
 import org.wpilib.units.measure.Distance;
+import org.wpilib.units.measure.Voltage;
 
 import com.ctre.phoenix6.BaseStatusSignal;
 import com.ctre.phoenix6.CANBus;
 import com.ctre.phoenix6.StatusSignal;
 import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.controls.ControlRequest;
+import com.ctre.phoenix6.controls.TorqueCurrentFOC;
+import com.ctre.phoenix6.controls.VoltageOut;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 
@@ -42,6 +46,8 @@ public class TalonFXPositionMechanismIO implements PositionMechanismIO {
   private final StatusSignal<AngularVelocity> m_angularVelocity;
 
   private final DoubleFunction<ControlRequest> m_positionControl;
+  private final VoltageOut m_voltage = new VoltageOut(0);
+  private final TorqueCurrentFOC m_current = new TorqueCurrentFOC(0);
 
   /** Everything the motor was told about the mechanism. */
   private final TalonFXConfiguration m_config;
@@ -126,6 +132,16 @@ public class TalonFXPositionMechanismIO implements PositionMechanismIO {
   @Override
   public Distance getConfiguredZeroOffset() {
     return Meters.zero();
+  }
+
+  @Override
+  public void setVoltage(Voltage voltage) {
+    m_motor.setControl(m_voltage.withOutput(voltage));
+  }
+
+  @Override
+  public void setCurrent(Current current) {
+    m_motor.setControl(m_current.withOutput(current));
   }
 
   @Override

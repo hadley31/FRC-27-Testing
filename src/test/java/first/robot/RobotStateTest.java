@@ -363,6 +363,19 @@ class RobotStateTest {
     assertTrue(state.isPreparedToShootTrigger().getAsBoolean(), "held through a brief dip");
   }
 
+  @Test
+  void aHaltedFlywheelIsNotReadyThoughItIsStillUpToSpeed() {
+    var state = newState();
+    m_robot.flywheel.setTarget(RPM.of(3000));
+    m_robot.hood.setTarget(Degrees.of(0));
+    m_robot.turret.setTarget(Degrees.of(0));
+    m_robot.moveToTargets();
+    assertTrue(state.isPreparedToShoot());
+
+    m_robot.flywheel.halt();
+    assertFalse(state.isPreparedToShoot());
+  }
+
   // MARK: - Passing
 
   @Test
