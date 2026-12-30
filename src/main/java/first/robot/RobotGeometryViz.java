@@ -103,19 +103,19 @@ public class RobotGeometryViz {
    * The component poses AdvantageScope applies to the model, robot-relative and index-matched to the
    * asset's {@code model_<n>} files.
    *
-   * <p>The turret takes yaw and the other two pitch, each applied in the direction the asset's
-   * meshes were exported to swing: positive, so a mechanism reading a larger angle deploys the
-   * intake further or raises the hood higher. If a mechanism's encoder zero is ever moved off its
-   * hard stop, the offset belongs here, not in the mechanism -- the mechanism's zero is whatever
-   * the control code finds convenient, and this is the only place that needs it to agree with how a
-   * CAD model happens to have been exported.
+   * <p>The turret takes yaw and the other two pitch. A positive pitch lowers what is in front of a
+   * pivot and raises what is behind it. The hood is behind its pivot, so a larger angle raises it, but
+   * the intake is in front, so its angle has to be negated for a larger one to fold it up. If a
+   * mechanism's encoder zero is ever moved off its hard stop, the offset belongs here, not in the
+   * mechanism -- the mechanism's zero is whatever the control code finds convenient, and this is the
+   * only place that needs it to agree with how a CAD model happens to have been exported.
    */
   private Pose3d[] getComponentPoses() {
     Pose3d turretPose = new Pose3d(kTurretPivot, GeometryUtil.rotation3dFromYaw(m_state.getTurretAngle()));
 
     return new Pose3d[] {
         turretPose,
-        new Pose3d(kIntakePivot, pitch(m_state.getIntakePivotAngle())),
+        new Pose3d(kIntakePivot, pitch(m_state.getIntakePivotAngle().unaryMinus())),
         turretPose.transformBy(new Transform3d(kTurretToHood, pitch(m_state.getHoodAngle()))),
     };
   }
