@@ -63,8 +63,8 @@ public class RobotCommandFactory {
   private static final Angle kChassisAimTolerance = Degrees.of(2.0);
 
   /** How fast the rollers pull fuel in. */
-  private static final Tunable<AngularVelocity> kIntakeRollerSpeed =
-      TrackedTunables.addMeasure("Intake/RollerSpeed", MechanismConstants.kIntakeRollersInSpeed);
+  private static final Tunable<AngularVelocity> kIntakeRollerSpeed = TrackedTunables
+      .addPersistentMeasure("IntakeRollers/RollerSpeed", MechanismConstants.kIntakeRollersInSpeed);
 
   private static final Angle kIntakeStowedAngle = Degrees.of(40);
 
@@ -504,7 +504,7 @@ public class RobotCommandFactory {
   }
 
   public Command runIntakeRollersOut() {
-    return m_intakeRollers.setTargetCommand(MechanismConstants.kIntakeRollersOutSpeed)
+    return m_intakeRollers.setTargetCommand(() -> kIntakeRollerSpeed.get().unaryMinus())
         .named("Run Intake Rollers Out");
   }
 
