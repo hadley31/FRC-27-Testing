@@ -4,6 +4,7 @@ import static org.wpilib.units.Units.Amps;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.DegreesPerSecond;
 import static org.wpilib.units.Units.DegreesPerSecondPerSecond;
+import static org.wpilib.units.Units.KilogramSquareMeters;
 import static org.wpilib.units.Units.RPM;
 import static org.wpilib.units.Units.RadiansPerSecond;
 import static org.wpilib.units.Units.Rotations;
@@ -25,6 +26,9 @@ import com.ctre.phoenix6.signals.NeutralModeValue;
 import com.ctre.phoenix6.signals.SensorDirectionValue;
 import com.ctre.phoenix6.signals.StaticFeedforwardSignValue;
 
+import first.lib.mechanism.sim.ArmModel;
+import first.lib.mechanism.sim.FlywheelModel;
+import first.lib.mechanism.sim.MechanismModel;
 import first.robot.mechanism.drive.TunerConstants;
 
 /**
@@ -101,11 +105,13 @@ public final class MechanismConstants {
   /** Where the turret has to be when the robot is switched on: pointing left, by hand. */
   public static final Angle kTurretHomeAngle = Degrees.of(90);
 
+  private static final double kTurretRatio = (60.0 / 12.0) * (82.0 / 10.0);
+
   public static final Angle kTurretTolerance = Degrees.of(5);
 
   /** The gains only suit a turret that follows a profile, so the two have to change together. */
   public static TalonFXConfiguration turretConfig() {
-    var config = config((60.0 / 12.0) * (82.0 / 10.0), NeutralModeValue.Brake, Amps.of(60));
+    var config = config(kTurretRatio, NeutralModeValue.Brake, Amps.of(60));
     config.CurrentLimits.withSupplyCurrentLimit(Amps.of(40)).withSupplyCurrentLimitEnable(true);
     config.ClosedLoopRamps.withTorqueClosedLoopRampPeriod(Seconds.of(0.05));
     config.Slot0.withKS(5).withKP(7000).withKD(80)
@@ -117,7 +123,24 @@ public final class MechanismConstants {
     return config;
   }
 
+  /** Only for simulation. Its inertia is an estimate from the 2026 robot's. */
+  public static MechanismModel turretModel() {
+    return new ArmModel(
+        kMotor,
+        kTurretRatio,
+        KilogramSquareMeters.of(0.05),
+        kTurretMinAngle,
+        kTurretMaxAngle,
+        kTurretHomeAngle);
+  }
+
   // MARK: - Hood
+
+  private static final double kHoodRotorToSensorRatio = 14.0;
+  private static final double kHoodSensorToMechanismRatio = 19.0;
+
+  public static final Angle kHoodMinAngle = Degrees.of(0);
+  public static final Angle kHoodMaxAngle = Degrees.of(40);
 
   public static final Angle kHoodTolerance = Degrees.of(1.3);
 
@@ -129,39 +152,66 @@ public final class MechanismConstants {
    * hood's travel to the other, so the hood has to be near its lower stop when the robot is switched on.
    */
   public static TalonFXConfiguration hoodConfig() {
-    var config = config(14.0, 19.0, NeutralModeValue.Brake, Amps.of(40));
+    var config = config(
+        kHoodRotorToSensorRatio, kHoodSensorToMechanismRatio, NeutralModeValue.Brake, Amps.of(40));
     config.ClosedLoopRamps.withTorqueClosedLoopRampPeriod(Seconds.of(0.05));
     config.Slot0.withKP(18000).withKD(400)
         .withGravityType(GravityTypeValue.Arm_Cosine)
         // From horizontal to the hood's centre of mass, when the hood is at zero.
         .withGravityArmPositionOffset(Degrees.of(11))
         .withStaticFeedforwardSign(StaticFeedforwardSignValue.UseClosedLoopSign);
-    limitTravel(config, Degrees.of(0), Degrees.of(40));
+    limitTravel(config, kHoodMinAngle, kHoodMaxAngle);
     return config;
   }
 
+  /** Only for simulation. Nearly all of its inertia is its motor's rotor, through this much gearing. */
+  public static MechanismModel hoodModel() {
+    double ratio = kHoodRotorToSensorRatio * kHoodSensorToMechanismRatio;
+    return new ArmModel(
+        kMotor,
+        ratio,
+        KilogramSquareMeters.of(0.005 + 6e-5 * ratio * ratio),
+        kHoodMinAngle,
+        kHoodMaxAngle,
+        kHoodMinAngle);
+  }
+
   // MARK: - Flywheel
+
+  private static final double kFlywheelRatio = 1.0;
 
   public static final AngularVelocity kFlywheelTolerance = RPM.of(30);
 
   /** For both motors. The follower faces the leader across the wheel, so it turns the other way. */
   public static TalonFXConfiguration flywheelConfig() {
-    var config = config(1.0, NeutralModeValue.Coast, Amps.of(120));
+    var config = config(kFlywheelRatio, NeutralModeValue.Coast, Amps.of(120));
     config.Slot0.withKS(11.75).withKV(0.2).withKP(10);
     return config;
   }
 
+  /** Only for simulation, with both motors. Its inertia is an estimate from the 2026 robot's. */
+  public static MechanismModel flywheelModel() {
+    return new FlywheelModel(DCMotor.getKrakenX60Foc(2), kFlywheelRatio, KilogramSquareMeters.of(0.004));
+  }
+
   // MARK: - Feeder
+
+  private static final double kFeederRatio = 2.0;
 
   public static final AngularVelocity kFeederForwardSpeed = RPM.of(2500);
   public static final AngularVelocity kFeederReverseSpeed = RPM.of(-2500);
 
   /** For both motors, which are mounted the same way round. */
   public static TalonFXConfiguration feederConfig() {
-    var config = config(2.0, NeutralModeValue.Coast, Amps.of(120));
+    var config = config(kFeederRatio, NeutralModeValue.Coast, Amps.of(120));
     config.CurrentLimits.withSupplyCurrentLimit(Amps.of(40)).withSupplyCurrentLimitEnable(true);
     config.Slot0.withKS(4.7).withKV(0.06).withKP(10);
     return config;
+  }
+
+  /** Only for simulation, with both motors. Its inertia is an estimate from the 2026 robot's. */
+  public static MechanismModel feederModel() {
+    return new FlywheelModel(DCMotor.getKrakenX60Foc(2), kFeederRatio, KilogramSquareMeters.of(0.001));
   }
 
   // MARK: - Indexer
@@ -179,29 +229,52 @@ public final class MechanismConstants {
     return config;
   }
 
+  /** Only for simulation. Its inertia is an estimate from the 2026 robot's. */
+  public static MechanismModel indexerModel() {
+    return new FlywheelModel(kMotor, kIndexerRatio, KilogramSquareMeters.of(0.001));
+  }
+
   // MARK: - Intake
+
+  private static final double kIntakePivotRotorToSensorRatio = (50.0 / 12.0) * (60.0 / 20.0);
+  private static final double kIntakePivotSensorToMechanismRatio = 48.0 / 16.0;
+
+  public static final Angle kIntakePivotMinAngle = Degrees.of(0);
+  public static final Angle kIntakePivotMaxAngle = Degrees.of(70);
 
   /** Zero is fully deployed, against the lower stop, with the arm level. */
   public static TalonFXConfiguration intakePivotConfig() {
-    double rotorToSensorRatio = (50.0 / 12.0) * (60.0 / 20.0);
-    double sensorToMechanismRatio = 48.0 / 16.0;
-
     var config = config(
-        rotorToSensorRatio, sensorToMechanismRatio, NeutralModeValue.Brake, Amps.of(50));
+        kIntakePivotRotorToSensorRatio,
+        kIntakePivotSensorToMechanismRatio,
+        NeutralModeValue.Brake,
+        Amps.of(50));
     config.MotorOutput.withInverted(InvertedValue.Clockwise_Positive);
     // 70 V per rotation and 0.5 V against gravity. A motor on a voltage also resists being turned, which
     // one on a current does not, so that part has to be asked for as kD.
     config.Slot0
         .withKP(amps(Volts.of(70)))
-        .withKD(ampsPerRotationPerSecond(rotorToSensorRatio * sensorToMechanismRatio))
+        .withKD(ampsPerRotationPerSecond(
+            kIntakePivotRotorToSensorRatio * kIntakePivotSensorToMechanismRatio))
         .withKG(amps(Volts.of(0.5)))
         .withGravityType(GravityTypeValue.Arm_Cosine);
     config.MotionMagic
         .withMotionMagicCruiseVelocity(DegreesPerSecond.of(540))
         .withMotionMagicAcceleration(DegreesPerSecondPerSecond.of(1200))
         .withMotionMagicJerk(10);
-    limitTravel(config, Degrees.of(0), Degrees.of(70));
+    limitTravel(config, kIntakePivotMinAngle, kIntakePivotMaxAngle);
     return config;
+  }
+
+  /** Only for simulation, as a guess at a 3 kg arm, 0.4 m long. */
+  public static MechanismModel intakePivotModel() {
+    return new ArmModel(
+        kMotor,
+        kIntakePivotRotorToSensorRatio * kIntakePivotSensorToMechanismRatio,
+        KilogramSquareMeters.of(3 * 0.4 * 0.4 / 3),
+        kIntakePivotMinAngle,
+        kIntakePivotMaxAngle,
+        kIntakePivotMinAngle);
   }
 
   /**
@@ -238,6 +311,11 @@ public final class MechanismConstants {
     config.MotionMagic.withMotionMagicAcceleration(
         freeSpeed(Volts.of(12), kIntakeRollersRatio).div(kIntakeRollersRampTime));
     return config;
+  }
+
+  /** Only for simulation. Its inertia is an estimate from the 2026 robot's. */
+  public static MechanismModel intakeRollersModel() {
+    return new FlywheelModel(kMotor, kIntakeRollersRatio, KilogramSquareMeters.of(0.001));
   }
 
   // MARK: - Shared

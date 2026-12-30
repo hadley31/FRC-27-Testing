@@ -31,9 +31,12 @@ import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.swerve.SwerveModuleConstants;
 
+import first.lib.mechanism.angle.AngleMechanismIO;
 import first.lib.mechanism.angle.TalonFXAngleMechanismIO;
 import first.lib.mechanism.angle.TalonFXFusedCANcoderAngleMechanismIO;
+import first.lib.mechanism.angularvelocity.AngularVelocityMechanismIO;
 import first.lib.mechanism.angularvelocity.TalonFXAngularVelocityMechanismIO;
+import first.lib.mechanism.sim.MechanismModel;
 import first.lib.tuning.TrackedTunables;
 import first.lib.util.LoggedTracer;
 import first.lib.util.SchedulerLogger;
@@ -109,32 +112,16 @@ public class Robot extends LoggedOpModeRobot {
         createSwerveModuleIO(TunerConstants.kFrontRight),
         createSwerveModuleIO(TunerConstants.kBackLeft),
         createSwerveModuleIO(TunerConstants.kBackRight));
-    flywheel = new Flywheel(new TalonFXAngularVelocityMechanismIO(
-        MechanismConstants.kFlywheelLeaderId, MECHANISM_BUS, MechanismConstants.flywheelConfig())
-        .withFollower(MechanismConstants.kFlywheelFollowerId, MotorAlignmentValue.Opposed));
-    turret = new Turret(new TalonFXAngleMechanismIO(
-        MechanismConstants.kTurretId, MECHANISM_BUS, MechanismConstants.turretConfig()));
+    flywheel = new Flywheel(createFlywheelIO());
+    turret = new Turret(createTurretIO());
     // Nothing on the robot can tell where the turret is when it is switched on, so it is put at its home
     // by hand first and taken to be there.
     turret.zero();
-    hood = new Hood(new TalonFXFusedCANcoderAngleMechanismIO(
-        MechanismConstants.kHoodId,
-        MechanismConstants.kHoodEncoderId,
-        MECHANISM_BUS,
-        MechanismConstants.hoodConfig()));
-    feeder = new Feeder(new TalonFXAngularVelocityMechanismIO(
-        MechanismConstants.kFeederLeaderId, MECHANISM_BUS, MechanismConstants.feederConfig())
-        .withFollower(MechanismConstants.kFeederFollowerId, MotorAlignmentValue.Aligned));
-    indexer = new Indexer(new TalonFXAngularVelocityMechanismIO(
-        MechanismConstants.kIndexerId, MECHANISM_BUS, MechanismConstants.indexerConfig()));
-    intakePivot = new IntakePivot(new TalonFXFusedCANcoderAngleMechanismIO(
-        MechanismConstants.kIntakePivotId,
-        MechanismConstants.kIntakePivotEncoderId,
-        MECHANISM_BUS,
-        MechanismConstants.intakePivotConfig(),
-        MechanismConstants.intakePivotEncoderConfig()));
-    intakeRollers = new IntakeRollers(new TalonFXAngularVelocityMechanismIO(
-        MechanismConstants.kIntakeRollersId, MECHANISM_BUS, MechanismConstants.intakeRollersConfig()));
+    hood = new Hood(createHoodIO());
+    feeder = new Feeder(createFeederIO());
+    indexer = new Indexer(createIndexerIO());
+    intakePivot = new IntakePivot(createIntakePivotIO());
+    intakeRollers = new IntakeRollers(createIntakeRollersIO());
 
     poseEstimator = new PoseEstimator(drive.getKinematics(), Tuning.kOdometryTiltCompensation, Tuning.kWallClamp);
 
@@ -229,6 +216,75 @@ public class Robot extends LoggedOpModeRobot {
         ? new GyroIOPigeon2(TunerConstants.kPigeonId, DRIVE_BUS)
         : new GyroIO() {
         };
+  }
+
+  private static AngularVelocityMechanismIO createFlywheelIO() {
+    return createAngularVelocityIO(
+        new TalonFXAngularVelocityMechanismIO(
+            MechanismConstants.kFlywheelLeaderId, MECHANISM_BUS, MechanismConstants.flywheelConfig())
+            .withFollower(MechanismConstants.kFlywheelFollowerId, MotorAlignmentValue.Opposed),
+        MechanismConstants.flywheelModel());
+  }
+
+  private static AngleMechanismIO createTurretIO() {
+    var io = new TalonFXAngleMechanismIO(
+        MechanismConstants.kTurretId, MECHANISM_BUS, MechanismConstants.turretConfig());
+    return Constants.RobotModeConstants.CURRENT_MODE == Mode.SIM
+        ? io.withSimModel(MechanismConstants.turretModel())
+        : io;
+  }
+
+  private static AngleMechanismIO createHoodIO() {
+    var io = new TalonFXFusedCANcoderAngleMechanismIO(
+        MechanismConstants.kHoodId,
+        MechanismConstants.kHoodEncoderId,
+        MECHANISM_BUS,
+        MechanismConstants.hoodConfig());
+    return Constants.RobotModeConstants.CURRENT_MODE == Mode.SIM
+        ? io.withSimModel(MechanismConstants.hoodModel())
+        : io;
+  }
+
+  private static AngularVelocityMechanismIO createFeederIO() {
+    return createAngularVelocityIO(
+        new TalonFXAngularVelocityMechanismIO(
+            MechanismConstants.kFeederLeaderId, MECHANISM_BUS, MechanismConstants.feederConfig())
+            .withFollower(MechanismConstants.kFeederFollowerId, MotorAlignmentValue.Aligned),
+        MechanismConstants.feederModel());
+  }
+
+  private static AngularVelocityMechanismIO createIndexerIO() {
+    return createAngularVelocityIO(
+        new TalonFXAngularVelocityMechanismIO(
+            MechanismConstants.kIndexerId, MECHANISM_BUS, MechanismConstants.indexerConfig()),
+        MechanismConstants.indexerModel());
+  }
+
+  private static AngleMechanismIO createIntakePivotIO() {
+    var io = new TalonFXFusedCANcoderAngleMechanismIO(
+        MechanismConstants.kIntakePivotId,
+        MechanismConstants.kIntakePivotEncoderId,
+        MECHANISM_BUS,
+        MechanismConstants.intakePivotConfig(),
+        MechanismConstants.intakePivotEncoderConfig());
+    return Constants.RobotModeConstants.CURRENT_MODE == Mode.SIM
+        ? io.withSimModel(MechanismConstants.intakePivotModel())
+        : io;
+  }
+
+  private static AngularVelocityMechanismIO createIntakeRollersIO() {
+    return createAngularVelocityIO(
+        new TalonFXAngularVelocityMechanismIO(
+            MechanismConstants.kIntakeRollersId, MECHANISM_BUS, MechanismConstants.intakeRollersConfig()),
+        MechanismConstants.intakeRollersModel());
+  }
+
+  /** @param model only for simulation */
+  private static AngularVelocityMechanismIO createAngularVelocityIO(
+      TalonFXAngularVelocityMechanismIO io, MechanismModel model) {
+    return Constants.RobotModeConstants.CURRENT_MODE == Mode.SIM
+        ? io.withSimModel(model)
+        : io;
   }
 
   private static SwerveModuleIO createSwerveModuleIO(

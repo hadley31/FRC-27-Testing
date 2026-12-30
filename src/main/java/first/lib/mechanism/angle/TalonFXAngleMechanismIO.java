@@ -4,6 +4,7 @@ import static org.wpilib.units.Units.Rotations;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Optional;
 import java.util.function.DoubleFunction;
 
 import org.wpilib.units.measure.Angle;
@@ -23,6 +24,8 @@ import com.ctre.phoenix6.signals.MotorAlignmentValue;
 
 import first.lib.util.PhoenixUtil;
 import first.lib.mechanism.Gains;
+import first.lib.mechanism.sim.MechanismModel;
+import first.lib.mechanism.sim.TalonFXMechanismSim;
 
 /**
  * An angle mechanism driven by a TalonFX counting its own rotor's turns, whose zero lives in the Talon.
@@ -45,6 +48,9 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
 
   /** Held so the followers live as long as this does. Nothing else reads them. */
   private final List<TalonFX> m_followers = new ArrayList<>();
+
+  /** What the motor moves in simulation. Empty on the robot, where it moves the real thing. */
+  private Optional<TalonFXMechanismSim> m_sim = Optional.empty();
 
   /**
    * @param config how the mechanism is geared and limited. Required rather than optional, because a
@@ -74,8 +80,19 @@ public class TalonFXAngleMechanismIO implements AngleMechanismIO {
     return this;
   }
 
+  /**
+   * Gives the motor something to move in simulation, where there is nothing attached to it.
+   *
+   * @return this, so the model can be added where the IO is built
+   */
+  public TalonFXAngleMechanismIO withSimModel(MechanismModel model) {
+    m_sim = Optional.of(new TalonFXMechanismSim(m_motor, Optional.empty(), m_config, model));
+    return this;
+  }
+
   @Override
   public void updateInputs(AngleMechanismInputsAutoLogged inputs) {
+    m_sim.ifPresent(TalonFXMechanismSim::update);
     BaseStatusSignal.refreshAll(m_position, m_angularVelocity);
     inputs.currentAngle = m_position.getValue();
     inputs.currentAngularVelocity = m_angularVelocity.getValue();

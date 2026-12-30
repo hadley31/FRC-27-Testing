@@ -21,7 +21,12 @@ import com.ctre.phoenix6.controls.VelocityTorqueCurrentFOC;
 import com.ctre.phoenix6.hardware.CANcoder;
 import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.FeedbackSensorSourceValue;
+import com.ctre.phoenix6.signals.InvertedValue;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
+import com.ctre.phoenix6.signals.SensorDirectionValue;
+import com.ctre.phoenix6.sim.CANcoderSimState;
+import com.ctre.phoenix6.sim.ChassisReference;
+import com.ctre.phoenix6.sim.TalonFXSimState;
 
 import first.lib.mechanism.Gains;
 
@@ -242,5 +247,25 @@ public final class PhoenixUtil {
 
     DriverStationErrors.reportError(
         "A CTRE device was not configured, and may be missing its limits: " + status, true);
+  }
+
+  /** A simulated motor, turned so that forwards for its mechanism is forwards for what simulates that. */
+  public static TalonFXSimState simStateOf(TalonFX motor, TalonFXConfiguration config) {
+    var state = motor.getSimState();
+    state.Orientation = orientation(config.MotorOutput.Inverted == InvertedValue.Clockwise_Positive);
+    return state;
+  }
+
+  /** As for a motor, and with the zero the CANcoder has now taken to be right. */
+  public static CANcoderSimState simStateOf(CANcoder encoder) {
+    var magnet = refreshedMagnetConfig(encoder);
+    var state = encoder.getSimState();
+    state.Orientation = orientation(magnet.SensorDirection == SensorDirectionValue.Clockwise_Positive);
+    state.SensorOffset = magnet.MagnetOffset;
+    return state;
+  }
+
+  private static ChassisReference orientation(boolean clockwise) {
+    return clockwise ? ChassisReference.Clockwise_Positive : ChassisReference.CounterClockwise_Positive;
   }
 }

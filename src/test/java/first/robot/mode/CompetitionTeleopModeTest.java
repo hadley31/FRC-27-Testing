@@ -1,17 +1,12 @@
 package first.robot.mode;
 
-import static first.robot.util.Constants.ElectricalConstants.MECHANISM_BUS;
-import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.fail;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.RPM;
 
 import java.util.Arrays;
-import java.util.EnumSet;
-import java.util.Set;
 import java.util.concurrent.atomic.AtomicReference;
-import java.util.concurrent.locks.LockSupport;
 import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
@@ -19,6 +14,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.wpilib.command3.Scheduler;
 import org.wpilib.driverstation.XboxController.Axis;
 import org.wpilib.driverstation.XboxController.Button;
 import org.wpilib.hardware.hal.HAL;
@@ -28,32 +24,23 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.units.Measure;
 
-import com.ctre.phoenix6.hardware.CANcoder;
-import com.ctre.phoenix6.hardware.TalonFX;
-import com.ctre.phoenix6.signals.ControlModeValue;
-
 import first.lib.mechanism.G3Mechanism;
 import first.robot.Robot;
-import first.robot.mechanism.MechanismConstants;
 
 /**
  * Drives the whole robot program in simulation with the buttons of the driver's controller.
  *
  * <p>The modes, the buttons and the commands alongside them all belong to one command, so a mistake in
  * how they share mechanisms does not show in any one of them. It takes every button away at once.
- *
- * <p>Nothing in the robot program simulates the shooter, so {@link #moveShooterToTargets} stands in for it.
  */
 class CompetitionTeleopModeTest {
   private static final int kController = 0;
 
-  private static final Set<ControlModeValue> kTurning = EnumSet.of(
-      ControlModeValue.VelocityTorqueCurrentFOC, ControlModeValue.MotionMagicVelocityTorqueCurrentFOC);
-
   private static final AtomicReference<Robot> s_robot = new AtomicReference<>();
   private static final AtomicReference<Throwable> s_crash = new AtomicReference<>();
+  /** Something for the robot to do on its own thread, as nothing in it is safe to change from another. */
+  private static final AtomicReference<Runnable> s_request = new AtomicReference<>();
   private static Thread s_robotThread;
-  private static Thread s_shooterThread;
   private static long s_teleopId;
 
   /** The robot runs on a thread of its own, as the scheduler has to stay on the one that built it. */
@@ -69,6 +56,12 @@ class CompetitionTeleopModeTest {
     s_robotThread = new Thread(() -> {
       try {
         var robot = new Robot();
+        Scheduler.getDefault().addPeriodic(() -> {
+          var request = s_request.getAndSet(null);
+          if (request != null) {
+            request.run();
+          }
+        });
         s_robot.set(robot);
         robot.startCompetition();
       } catch (Throwable crash) {
@@ -83,51 +76,11 @@ class CompetitionTeleopModeTest {
     s_teleopId = Arrays.stream(DriverStationSim.getOpModeOptions())
         .filter(option -> option.name.equals("Competition Teleop"))
         .findFirst().orElseThrow().id;
-
-    s_shooterThread = new Thread(CompetitionTeleopModeTest::moveShooterToTargets, "Shooter");
-    s_shooterThread.setDaemon(true);
-    s_shooterThread.start();
-  }
-
-  /** Has the shooter's motors turn as they are told to, at once, until interrupted. */
-  @SuppressWarnings("resource") // They last as long as the robot program, which has this JVM to itself.
-  private static void moveShooterToTargets() {
-    var robot = s_robot.get();
-    var flywheel = new TalonFX(MechanismConstants.kFlywheelLeaderId, MECHANISM_BUS).getSimState();
-    var feederMotor = new TalonFX(MechanismConstants.kFeederLeaderId, MECHANISM_BUS);
-    var feeder = feederMotor.getSimState();
-    var turret = new TalonFX(MechanismConstants.kTurretId, MECHANISM_BUS).getSimState();
-    var hood = new TalonFX(MechanismConstants.kHoodId, MECHANISM_BUS).getSimState();
-    var hoodEncoder = new CANcoder(MechanismConstants.kHoodEncoderId, MECHANISM_BUS).getSimState();
-
-    double feederRatio = MechanismConstants.feederConfig().Feedback.SensorToMechanismRatio;
-    double turretRatio = MechanismConstants.turretConfig().Feedback.SensorToMechanismRatio;
-    var hoodFeedback = MechanismConstants.hoodConfig().Feedback;
-
-    while (!Thread.currentThread().isInterrupted()) {
-      flywheel.setRotorVelocity(robot.flywheel.getTarget().orElse(RPM.zero()));
-      // Asked of the motor as well, so that a feeder that only thinks it is on does not count.
-      boolean feeding = kTurning.contains(feederMotor.getControlMode().refresh().getValue());
-      feeder.setRotorVelocity(
-          robot.feeder.getTarget().filter(target -> feeding).orElse(RPM.zero()).times(feederRatio));
-      // Where the turret was when the robot was switched on is its home.
-      robot.turret.getTarget().ifPresent(target -> turret.setRawRotorPosition(
-          target.minus(MechanismConstants.kTurretHomeAngle).times(turretRatio)));
-      robot.hood.getTarget().ifPresent(target -> {
-        var hoodEncoderAngle = target.times(hoodFeedback.SensorToMechanismRatio);
-        hoodEncoder.setRawPosition(hoodEncoderAngle);
-        hood.setRawRotorPosition(hoodEncoderAngle.times(hoodFeedback.RotorToSensorRatio));
-      });
-
-      LockSupport.parkNanos(10_000_000);
-    }
   }
 
   @AfterAll
   static void stopRobot() throws InterruptedException {
     setEnabled(false);
-    s_shooterThread.interrupt();
-    s_shooterThread.join(5000);
     s_robotThread.interrupt();
     s_robotThread.join(5000);
   }
@@ -137,7 +90,8 @@ class CompetitionTeleopModeTest {
     setEnabled(false);
     sleep(100);
     // At home, with a clear shot at the hub.
-    s_robot.get().state.resetPose(new Pose2d(6.0, 2.0, Rotation2d.ZERO));
+    s_request.set(() -> robot().state.resetPose(new Pose2d(6.0, 2.0, Rotation2d.ZERO)));
+    waitFor("the robot to be put there", 5, () -> s_request.get() == null);
     setEnabled(true);
     // A mechanism's target outlasts the mode that set it, so the last test's could pass for this one's.
     sleep(300);
@@ -221,7 +175,7 @@ class CompetitionTeleopModeTest {
     tap(Button.LEFT_BUMPER);
     waitFor("the intake to stow", 5, () -> isIntakeAt(40));
     waitFor("the hood to stow", 5, () -> isSentTo(robot().hood, angle -> angle.in(Degrees) == 0));
-    assertEquals(0, Math.abs(feederRpm()), 100);
+    waitFor("the feeder to stop", 5, () -> Math.abs(feederRpm()) < 100);
   }
 
   // MARK: - Reading the robot

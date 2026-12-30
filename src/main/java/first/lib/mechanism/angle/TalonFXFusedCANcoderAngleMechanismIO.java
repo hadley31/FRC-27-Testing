@@ -25,6 +25,8 @@ import com.ctre.phoenix6.hardware.TalonFX;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 
 import first.lib.mechanism.Gains;
+import first.lib.mechanism.sim.MechanismModel;
+import first.lib.mechanism.sim.TalonFXMechanismSim;
 import first.lib.util.PhoenixUtil;
 
 /**
@@ -75,6 +77,9 @@ public class TalonFXFusedCANcoderAngleMechanismIO implements AngleMechanismIO {
 
   /** Held so the followers live as long as this does. Nothing else reads them. */
   private final List<TalonFX> m_followers = new ArrayList<>();
+
+  /** What the motor moves in simulation. Empty on the robot, where it moves the real thing. */
+  private Optional<TalonFXMechanismSim> m_sim = Optional.empty();
 
   private final StatusSignal<Angle> m_position;
   private final StatusSignal<AngularVelocity> m_angularVelocity;
@@ -156,8 +161,19 @@ public class TalonFXFusedCANcoderAngleMechanismIO implements AngleMechanismIO {
     return this;
   }
 
+  /**
+   * Gives the motor something to move in simulation, where there is nothing attached to it.
+   *
+   * @return this, so the model can be added where the IO is built
+   */
+  public TalonFXFusedCANcoderAngleMechanismIO withSimModel(MechanismModel model) {
+    m_sim = Optional.of(new TalonFXMechanismSim(m_motor, Optional.of(m_encoder), m_config, model));
+    return this;
+  }
+
   @Override
   public void updateInputs(AngleMechanismInputsAutoLogged inputs) {
+    m_sim.ifPresent(TalonFXMechanismSim::update);
     BaseStatusSignal.refreshAll(m_position, m_angularVelocity);
     // Already zeroed, by the sensor. Nothing to subtract and nothing to remember.
     inputs.currentAngle = m_position.getValue();
