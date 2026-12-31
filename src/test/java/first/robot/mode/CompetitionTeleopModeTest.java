@@ -1,20 +1,22 @@
 package first.robot.mode;
 
+import static first.robot.mode.SimulatedRobot.disable;
+import static first.robot.mode.SimulatedRobot.enable;
+import static first.robot.mode.SimulatedRobot.onRobot;
+import static first.robot.mode.SimulatedRobot.robot;
+import static first.robot.mode.SimulatedRobot.select;
+import static first.robot.mode.SimulatedRobot.sleep;
+import static first.robot.mode.SimulatedRobot.waitFor;
 import static org.junit.jupiter.api.Assertions.assertTrue;
-import static org.junit.jupiter.api.Assertions.fail;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.RPM;
 
-import java.util.Arrays;
-import java.util.concurrent.atomic.AtomicReference;
-import java.util.function.BooleanSupplier;
 import java.util.function.Predicate;
 
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.wpilib.command3.Scheduler;
 import org.wpilib.driverstation.XboxController.Axis;
 import org.wpilib.driverstation.XboxController.Button;
 import org.wpilib.hardware.hal.HAL;
@@ -25,7 +27,6 @@ import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.units.Measure;
 
 import first.lib.mechanism.G3Mechanism;
-import first.robot.Robot;
 
 /**
  * Drives the whole robot program in simulation with the buttons of the driver's controller.
@@ -36,63 +37,28 @@ import first.robot.Robot;
 class CompetitionTeleopModeTest {
   private static final int kController = 0;
 
-  private static final AtomicReference<Robot> s_robot = new AtomicReference<>();
-  private static final AtomicReference<Throwable> s_crash = new AtomicReference<>();
-  /** Something for the robot to do on its own thread, as nothing in it is safe to change from another. */
-  private static final AtomicReference<Runnable> s_request = new AtomicReference<>();
-  private static Thread s_robotThread;
-  private static long s_teleopId;
-
-  /** The robot runs on a thread of its own, as the scheduler has to stay on the one that built it. */
   @BeforeAll
   static void startRobot() {
     HAL.initialize();
     DriverStationSim.setJoystickIsGamepad(kController, true);
     DriverStationSim.setJoystickButtonsAvailable(kController, 0x7FFF);
     DriverStationSim.setJoystickAxesAvailable(kController, 0x3F);
-    DriverStationSim.setDsAttached(true);
-    DriverStationSim.notifyNewData();
-
-    s_robotThread = new Thread(() -> {
-      try {
-        var robot = new Robot();
-        Scheduler.getDefault().addPeriodic(() -> {
-          var request = s_request.getAndSet(null);
-          if (request != null) {
-            request.run();
-          }
-        });
-        s_robot.set(robot);
-        robot.startCompetition();
-      } catch (Throwable crash) {
-        s_crash.set(crash);
-      }
-    }, "Robot");
-    s_robotThread.setDaemon(true);
-    s_robotThread.start();
-
-    waitFor("the robot to be built", 30, () -> s_robot.get() != null);
-    waitFor("the opmodes to be published", 5, () -> DriverStationSim.getOpModeOptions().length > 0);
-    s_teleopId = Arrays.stream(DriverStationSim.getOpModeOptions())
-        .filter(option -> option.name.equals("Competition Teleop"))
-        .findFirst().orElseThrow().id;
+    SimulatedRobot.start();
+    select(RobotMode.TELEOPERATED, "Competition Teleop");
   }
 
   @AfterAll
   static void stopRobot() throws InterruptedException {
-    setEnabled(false);
-    s_robotThread.interrupt();
-    s_robotThread.join(5000);
+    SimulatedRobot.stop();
   }
 
   @BeforeEach
   void startTeleop() {
-    setEnabled(false);
+    disable();
     sleep(100);
     // At home, with a clear shot at the hub.
-    s_request.set(() -> robot().state.resetPose(new Pose2d(6.0, 2.0, Rotation2d.ZERO)));
-    waitFor("the robot to be put there", 5, () -> s_request.get() == null);
-    setEnabled(true);
+    onRobot(() -> robot().state.resetPose(new Pose2d(6.0, 2.0, Rotation2d.ZERO)));
+    enable();
     // A mechanism's target outlasts the mode that set it, so the last test's could pass for this one's.
     sleep(300);
     waitFor("the intake to stow", 5, () -> isIntakeAt(40));
@@ -180,10 +146,6 @@ class CompetitionTeleopModeTest {
 
   // MARK: - Reading the robot
 
-  private static Robot robot() {
-    return s_robot.get();
-  }
-
   private static <U extends Measure<?>> boolean isSentTo(
       G3Mechanism<?, ?, U> mechanism, Predicate<U> where) {
     return mechanism.getTarget().filter(where).isPresent();
@@ -204,13 +166,6 @@ class CompetitionTeleopModeTest {
 
   // MARK: - Driving it
 
-  private static void setEnabled(boolean enabled) {
-    DriverStationSim.setOpMode(s_teleopId);
-    DriverStationSim.setRobotMode(RobotMode.TELEOPERATED);
-    DriverStationSim.setEnabled(enabled);
-    DriverStationSim.notifyNewData();
-  }
-
   private static void set(Button button, boolean down) {
     DriverStationSim.setJoystickButton(kController, button.value, down);
     DriverStationSim.notifyNewData();
@@ -230,26 +185,5 @@ class CompetitionTeleopModeTest {
     DriverStationSim.setJoystickAxis(kController, trigger.value, 0.0);
     DriverStationSim.notifyNewData();
     sleep(100);
-  }
-
-  private static void waitFor(String what, double seconds, BooleanSupplier condition) {
-    long deadline = System.nanoTime() + (long) (seconds * 1e9);
-    while (!condition.getAsBoolean()) {
-      if (s_crash.get() != null) {
-        fail("The robot program crashed", s_crash.get());
-      }
-      if (System.nanoTime() > deadline) {
-        fail("Gave up waiting for " + what);
-      }
-      sleep(10);
-    }
-  }
-
-  private static void sleep(long milliseconds) {
-    try {
-      Thread.sleep(milliseconds);
-    } catch (InterruptedException interrupted) {
-      throw new IllegalStateException(interrupted);
-    }
   }
 }

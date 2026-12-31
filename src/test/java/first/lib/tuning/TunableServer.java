@@ -16,6 +16,8 @@ import org.wpilib.networktables.Topic;
 import org.wpilib.tunable.TunableRegistry;
 import org.wpilib.units.Measure;
 
+import com.google.gson.Gson;
+
 /**
  * What {@code RobotBase} sets up for tunables, for a test that has no robot: a NetworkTables server
  * and the framework's backend on it.
@@ -24,6 +26,8 @@ import org.wpilib.units.Measure;
  * topics and apply edits the same way; {@link #update()} stands in for the start of a loop.
  */
 public final class TunableServer implements AutoCloseable {
+  private static final Gson kGson = new Gson();
+
   private final NetworkTableInstance m_inst = NetworkTableInstance.getDefault();
   private final Path m_saveFile;
 
@@ -132,6 +136,22 @@ public final class TunableServer implements AutoCloseable {
     }
   }
 
+  /** Edits a list of text the way a dashboard does, and runs a loop. */
+  public void edit(String path, String[] value) {
+    try (var publisher = m_inst.getStringArrayTopic(path).publish()) {
+      publisher.set(value);
+      update();
+    }
+  }
+
+  /** Edits text the way a dashboard does, and runs a loop. */
+  public void edit(String path, String value) {
+    try (var publisher = m_inst.getStringTopic(path).publish()) {
+      publisher.set(value);
+      update();
+    }
+  }
+
   @Override
   public void close() {
     stop();
@@ -178,6 +198,8 @@ public final class TunableServer implements AutoCloseable {
       String value = switch (topic.getTypeString()) {
         case "double" -> Double.toString(subscriber.getDouble(Double.NaN));
         case "double[]" -> Arrays.toString(subscriber.getDoubleArray(new double[0]));
+        case "string" -> kGson.toJson(subscriber.getString(""));
+        case "string[]" -> kGson.toJson(subscriber.getStringArray(new String[0]));
         default -> throw new IllegalStateException(
             topic.getName() + " is saved as a " + topic.getTypeString()
                 + ", which this class cannot write yet");

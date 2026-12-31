@@ -7,13 +7,17 @@ import java.util.List;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.wpilib.command3.Command;
 import org.wpilib.command3.Mechanism;
+import org.wpilib.command3.Scheduler;
 import org.wpilib.driverstation.internal.DriverStationBackend;
 import org.wpilib.hardware.hal.HAL;
 import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.system.Timer;
 
 import choreo.trajectory.SwerveSample;
 import choreo.trajectory.Trajectory;
+import first.robot.FakeRobot;
 
 /**
  * Covers the velocities a trajectory reports at its ends, which are what a handoff between two
@@ -36,8 +40,8 @@ class AutoTrajectoryTest {
         t, 0.0, 0.0, 0.0, vx, vy, omega, 0.0, 0.0, 0.0, new double[4], new double[4]);
   }
 
-  private static AutoTrajectory trajectory(SwerveSample... samples) {
-    AutoFactory factory = new AutoFactory(
+  private static AutoFactory factory() {
+    return new AutoFactory(
         Pose2d::new,
         pose -> {
         },
@@ -49,8 +53,10 @@ class AutoTrajectoryTest {
         },
         (trajectory, isStart) -> {
         });
+  }
 
-    return factory.newRoutine("Test Routine")
+  private static AutoTrajectory trajectory(SwerveSample... samples) {
+    return factory().newRoutine("Test Routine")
         .trajectory(new Trajectory<>("Test", List.of(samples), List.of(), List.of()));
   }
 
@@ -87,5 +93,30 @@ class AutoTrajectoryTest {
 
     assertTrue(path.getInitialChassisVelocities().isEmpty());
     assertTrue(path.getFinalChassisVelocities().isEmpty());
+  }
+
+  /** It has no routine behind it to say that it may go on, which once ended it on its first loop. */
+  @Test
+  void aTrajectoryCommandLastsAsLongAsItsTrajectory() throws InterruptedException {
+    Scheduler scheduler = Scheduler.getDefault();
+    Command command = factory().trajectoryCmd(new Trajectory<>(
+        "Test",
+        List.of(sample(0.0, 0.0, 0.0, 0.0), sample(0.2, 0.0, 0.0, 0.0)),
+        List.of(),
+        List.of()));
+
+    FakeRobot.setEnabled(true);
+    try {
+      double startedAt = Timer.getTimestamp();
+      scheduler.schedule(command);
+      do {
+        scheduler.run();
+        Thread.sleep(5);
+      } while (scheduler.isRunning(command) && Timer.getTimestamp() - startedAt < 2.0);
+
+      assertEquals(0.2, Timer.getTimestamp() - startedAt, 0.1);
+    } finally {
+      FakeRobot.setEnabled(false);
+    }
   }
 }

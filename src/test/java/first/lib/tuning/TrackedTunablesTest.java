@@ -90,6 +90,23 @@ class TrackedTunablesTest {
   }
 
   @Test
+  void savedTextBeatsTheCodeDefaultAfterAReboot() {
+    TrackedTunables.addPersistentString("Test/Text", "code");
+    TrackedTunables.addPersistentStringArray("Test/List", new String[] {"code"}, () -> {
+    });
+    s_server.edit("/Tunables/Test/Text", "picked, with \"quotes\"");
+    s_server.edit("/Tunables/Test/List", new String[] {"one", "two (2)"});
+
+    s_server.reboot();
+    var text = TrackedTunables.addPersistentString("Test/Text", "code");
+    var list = TrackedTunables.addPersistentStringArray("Test/List", new String[] {"code"}, () -> {
+    });
+
+    assertEquals("picked, with \"quotes\"", text.get());
+    assertArrayEquals(new String[] {"one", "two (2)"}, list.get());
+  }
+
+  @Test
   void onlyPersistentValuesAreFlaggedForTheServerToSave() {
     TrackedTunables.addPersistentDouble("Test/Persistent", 2.0).set(3.0);
     TrackedTunables.addPersistentMeasure("Test/PersistentAngle", Degrees.of(1)).set(Degrees.of(2));

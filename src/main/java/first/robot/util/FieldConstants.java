@@ -1,6 +1,8 @@
 package first.robot.util;
 
+import static org.wpilib.units.Units.Inches;
 import static org.wpilib.units.Units.Meters;
+import static org.wpilib.units.Units.Seconds;
 
 import org.wpilib.driverstation.Alliance;
 import org.wpilib.driverstation.MatchState;
@@ -11,6 +13,7 @@ import org.wpilib.math.geometry.Rotation2d;
 import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.units.measure.Distance;
+import org.wpilib.units.measure.Time;
 
 import choreo.util.ChoreoAllianceFlipUtil.Flipper;
 
@@ -31,6 +34,12 @@ public final class FieldConstants {
       FIELD_LENGTH.in(Meters) / 2.0 - HUB_DISTANCE_FROM_ALLIANCE_WALL_METERS,
       0.0,
       1.8);
+
+  /** How long the robot drives itself at the start of a match. */
+  public static final Time AUTO_LENGTH = Seconds.of(20);
+
+  /** Where the robot starting line is, which is the far edge of the alliance zone. */
+  private static final double STARTING_LINE_DISTANCE_FROM_ALLIANCE_WALL_METERS = Inches.of(158.6).in(Meters);
 
   /** How far from its own wall an alliance's passes land. */
   private static final double PASS_DISTANCE_FROM_ALLIANCE_WALL_METERS = 1.5;
@@ -66,6 +75,23 @@ public final class FieldConstants {
             ? hubY + PASS_DISTANCE_FROM_HUB_CENTER_METERS
             : hubY - PASS_DISTANCE_FROM_HUB_CENTER_METERS,
         0.0);
+  }
+
+  /**
+   * Whether the rules let the robot start a match here, which they do if its bumpers overlap the starting
+   * line.
+   *
+   * @param bluePose a pose on the blue side of the field
+   * @param robotLength the robot's X extent including bumpers
+   * @param robotWidth the robot's Y extent including bumpers
+   */
+  public static boolean isOnStartingLine(Pose2d bluePose, Distance robotLength, Distance robotWidth) {
+    double lineX = FIELD_LENGTH.in(Meters) / 2.0 - STARTING_LINE_DISTANCE_FROM_ALLIANCE_WALL_METERS;
+    // How far a corner of the robot reaches along the field. See clampToFieldBounds.
+    double reach = (robotLength.in(Meters) * Math.abs(bluePose.getRotation().getCos())
+        + robotWidth.in(Meters) * Math.abs(bluePose.getRotation().getSin())) / 2.0;
+
+    return Math.abs(bluePose.getX() - lineX) <= reach;
   }
 
   /**

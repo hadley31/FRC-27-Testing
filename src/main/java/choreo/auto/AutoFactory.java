@@ -162,7 +162,14 @@ public class AutoFactory {
 
       @Override
       public Trigger active() {
-        return new Trigger(Scheduler.getDefault(), this.loop(), () -> true);
+        // Nothing polls this routine, and a trigger that has not been polled is always false. Left at
+        // that, every trajectoryCmd() would end on its first loop.
+        return new Trigger(Scheduler.getDefault(), this.loop(), () -> true) {
+          @Override
+          public boolean getAsBoolean() {
+            return true;
+          }
+        };
       }
     };
   }

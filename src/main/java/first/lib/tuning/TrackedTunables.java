@@ -221,6 +221,55 @@ public final class TrackedTunables {
   }
 
   /**
+   * A list of text that the robot saves and restores at boot. Not tracked, like the other arrays.
+   *
+   * @param name the name to publish under
+   * @param codeDefault the value used until something is saved
+   * @param onTune called after a dashboard edit has been applied
+   */
+  public static Tunable<String[]> addPersistentStringArray(
+      String name, String[] codeDefault, Runnable onTune) {
+    String[] restored = restore(
+        name,
+        codeDefault.clone(),
+        path -> {
+          try (var saved = NetworkTableInstance.getDefault().getStringArrayTopic(path).subscribe(codeDefault)) {
+            return saved.get();
+          }
+        },
+        LogTable::put,
+        LogTable::get);
+    Tunable<String[]> tunable = Tunable.createConfig(restored, kPersistent.withOnTune(onTune));
+    publish(name, tunable);
+    return tunable;
+  }
+
+  /**
+   * Text that the robot saves and restores at boot.
+   *
+   * <p>Not tracked. Text is something somebody picked rather than something somebody tuned, so there is
+   * nothing to put back into the code.
+   *
+   * @param name the name to publish under
+   * @param codeDefault the value used until something is saved
+   */
+  public static Tunable<String> addPersistentString(String name, String codeDefault) {
+    String restored = restore(
+        name,
+        codeDefault,
+        path -> {
+          try (var saved = NetworkTableInstance.getDefault().getStringTopic(path).subscribe(codeDefault)) {
+            return saved.get();
+          }
+        },
+        LogTable::put,
+        LogTable::get);
+    Tunable<String> tunable = Tunable.createConfig(restored, kPersistent);
+    publish(name, tunable);
+    return tunable;
+  }
+
+  /**
    * Says whether the server should go on saving a persistent value. Everything but an array is looked
    * after by {@link #refresh()}.
    *

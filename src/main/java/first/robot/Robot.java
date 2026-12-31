@@ -31,6 +31,7 @@ import com.ctre.phoenix6.configs.TalonFXConfiguration;
 import com.ctre.phoenix6.signals.MotorAlignmentValue;
 import com.ctre.phoenix6.swerve.SwerveModuleConstants;
 
+import first.lib.auto.AutoSelection;
 import first.lib.mechanism.angle.AngleMechanismIO;
 import first.lib.mechanism.angle.TalonFXAngleMechanismIO;
 import first.lib.mechanism.angle.TalonFXFusedCANcoderAngleMechanismIO;
@@ -63,8 +64,7 @@ import first.robot.mechanism.vision.apriltag.AprilTagVisionFactory;
 import first.robot.mechanism.vision.apriltag.AprilTagVisionProcessor;
 import first.robot.mechanism.vision.apriltag.RobotHeadingSource;
 import first.robot.mechanism.vision.apriltag.photonvision.AprilTagVisionFactoryPhotonVision;
-import first.robot.mode.CompetitionAutoMode;
-import first.robot.mode.CompetitionTeleopMode;
+import first.robot.mode.DynamicAutoMode;
 import first.robot.util.Constants;
 import first.robot.util.Constants.RobotModeConstants.Mode;
 import first.robot.util.Constants.VisionConstants;
@@ -73,9 +73,9 @@ import first.robot.util.Tuning;
 
 /**
  * A {@link LoggedOpModeRobot}: AdvantageKit drives the main loop, and what the robot does in a
- * given mode comes from an opmode the driver station selects by name. The two it can pick are
- * {@link CompetitionAutoMode} and {@link CompetitionTeleopMode}, which the base class finds for
- * itself by scanning this package and its subpackages for the annotations they carry.
+ * given mode comes from an opmode the driver station selects by name. The base class finds them for
+ * itself, by scanning this package and its subpackages for the annotations they carry. They are in
+ * {@code first.robot.mode}.
  *
  * <p>What is left here is what outlives any one of them: the mechanisms, the view of them that
  * commands read, and the periodic callbacks below. Bindings made in this constructor (while the robot is disabled and no
@@ -95,6 +95,9 @@ public class Robot extends LoggedOpModeRobot {
   public final IntakeRollers intakeRollers;
   public final AprilTagVision vision;
   public final RobotState state;
+
+  /** The auto picked on the dashboard. {@link DynamicAutoMode} is what runs it. */
+  public final AutoSelection autoSelection;
 
   private final AprilTagVisionProcessor visionProcessor;
   private final PoseEstimator poseEstimator;
@@ -172,6 +175,8 @@ public class Robot extends LoggedOpModeRobot {
         vision,
         poseEstimator);
     geometryViz = new RobotGeometryViz(state);
+
+    autoSelection = new AutoSelection("Auto", DynamicAutoMode.kPresets.getFirst().steps());
 
     Runnable tracedUpdateOdometry = () -> LoggedTracer.traced("Robot.updateOdometry", this::updateOdometry);
 
