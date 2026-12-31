@@ -12,6 +12,9 @@ import first.lib.auto.AutoAction;
  * <p>To add one, add a line. An action that is {@code started} runs while the robot drives on, until
  * something else needs the same mechanism. One that is {@code awaited} holds up the next path until it is
  * over, and can also be a step of its own on the dashboard.
+ *
+ * <p>Two more names work on any path: {@code Wait}, which is {@link AutoAction#kWait}, and {@code No Mirror},
+ * which is not an action. See {@link first.lib.auto.AutoPath#kNoMirrorMarker}.
  */
 public final class AutoActions {
   private AutoActions() {

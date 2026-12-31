@@ -13,6 +13,8 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Degrees;
 import static org.wpilib.units.Units.RPM;
 
+import java.util.List;
+
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
@@ -114,6 +116,47 @@ class AutoModeTest {
     waitFor("the next path, once the chassis has aimed the shot", 8, () -> currentStep() == 1);
     waitFor("the auto to finish", 4, () -> currentStep() == 2);
     assertTrue(distanceTo(start) < 0.3, "back at " + pose());
+  }
+
+  /** The outpost is only on the right, and the robot waits there. */
+  @Test
+  void aPathThatCannotBeMirroredIsDrivenWhereItWasDrawn() {
+    pickSide("Right");
+    select(RobotMode.AUTONOMOUS, "Dynamic Auto");
+    pick("LeftBumpStartShoot(0.5)", "RightBumpToOutpost(1.5)", "OutpostRightBumpShoot(0.5)");
+    waitFor("the auto to be accepted", 5, () -> strings(kOutputs + "ActivePlan").length == 3
+        && string(kOutputs + "ActiveSide").equals("Right"));
+
+    Translation2d outpost = new Translation2d(7.85, 3.36);
+    enable();
+    waitFor("the outpost", 5, () -> distanceTo(outpost) < 0.15);
+    sleep(1000);
+    assertTrue(distanceTo(outpost) < 0.15, "waiting at " + pose());
+    waitFor("the auto to finish", 6, () -> currentStep() == 3);
+    assertTrue(distanceTo(new Translation2d(kShootSpot.getX(), -kShootSpot.getY())) < 0.3, "back at " + pose());
+  }
+
+  @Test
+  void anAutoStaysOnTheSideThatHasAllOfIt() {
+    select(RobotMode.AUTONOMOUS, "Dynamic Auto");
+    pick("CenterStartDepotShoot(0.5)");
+    waitFor("the auto to be accepted", 5,
+        () -> List.of(strings(kOutputs + "ActivePlan")).equals(List.of("CenterStartDepotShoot(0.5)"))
+            && string(kOutputs + "ActiveSide").equals("Left"));
+
+    pickSide("Right");
+    waitFor("the auto to be turned down", 5, () -> !string(kOutputs + "RejectionReason").isEmpty());
+    assertTrue(string(kOutputs + "RejectionReason").contains("only works on the left"));
+    assertEquals("Left", string(kOutputs + "ActiveSide"));
+    // The dashboard is shown the side it asked for, to see what is wrong with it.
+    assertTrue(string(kOutputs + "Catalog").startsWith("{\"side\":\"Right\""));
+
+    enable();
+    waitFor("the dashboard to be shown the side that runs", 2,
+        () -> string(kOutputs + "Catalog").startsWith("{\"side\":\"Left\""));
+    waitFor("the depot", 5, () -> distanceTo(new Translation2d(7.62, -1.93)) < 0.15);
+    waitFor("the auto to finish", 6, () -> currentStep() == 1);
+    assertTrue(distanceTo(kShootSpot) < 0.3, "back at " + pose());
   }
 
   @Test

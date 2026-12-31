@@ -32,14 +32,4 @@ public record AutoPlan(List<Step> steps) {
         .map(step -> ((Step.Drive) step).path())
         .findFirst();
   }
-
-  /** The same auto on the other side of the field. Paths that meet still meet once both are mirrored. */
-  public AutoPlan mirrored() {
-    return new AutoPlan(steps.stream()
-        .<Step>map(step -> switch (step) {
-          case Step.Drive drive -> new Step.Drive(drive.path().mirrored(), drive.timeLimit());
-          case Step.Perform perform -> perform;
-        })
-        .toList());
-  }
 }

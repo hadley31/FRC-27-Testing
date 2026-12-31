@@ -3,6 +3,7 @@ package first.lib.auto;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -65,25 +66,32 @@ public final class AutoPaths {
     if (cached == null || cached.lastModified() != file.lastModified()) {
       Trajectory<SwerveSample> trajectory = Choreo.<SwerveSample>loadTrajectory(name)
           .orElseGet(() -> new Trajectory<SwerveSample>(name, List.of(), List.of(), List.of()));
-      int untimedMarkers = countMarkers(file) - trajectory.events().size();
+
+      // From the file, as a path that cannot be mirrored must not be just because it has to be generated
+      // again.
+      List<String> markers = new ArrayList<>(readMarkers(file));
+      boolean isMirrorable = !markers.removeAll(List.of(AutoPath.kNoMirrorMarker));
+      AutoPath path = new AutoPath(name, trajectory, isMirrorable);
 
       cached = new CachedFile(
           file.lastModified(),
-          new LoadedPath(new AutoPath(name, trajectory), Math.max(0, untimedMarkers)));
+          new LoadedPath(path, Math.max(0, markers.size() - path.markers().size())));
       s_cache.put(name, cached);
     }
 
     return cached.loaded();
   }
 
-  /** Counts the markers in the file, as Choreo leaves out the ones it cannot use without a word. */
-  private static int countMarkers(File file) {
+  /** The names of the markers in the file. Choreo leaves out the ones without a time, and does not say so. */
+  static List<String> readMarkers(File file) {
     try {
       JsonObject saved = JsonParser.parseString(Files.readString(file.toPath())).getAsJsonObject();
-      return saved.getAsJsonArray("events").size();
+      return saved.getAsJsonArray("events").asList().stream()
+          .map(marker -> marker.getAsJsonObject().get("name").getAsString())
+          .toList();
     } catch (IOException | JsonParseException | IllegalStateException | NullPointerException e) {
       // Whatever is wrong with the file, Choreo has already raised an alert about it.
-      return 0;
+      return List.of();
     }
   }
 }

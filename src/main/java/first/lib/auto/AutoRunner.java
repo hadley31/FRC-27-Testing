@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.function.Function;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import org.littletonrobotics.junction.Logger;
 import org.wpilib.command3.Command;
@@ -57,11 +58,12 @@ public final class AutoRunner {
 
   /**
    * @param factory follows the paths
-   * @param actions what markers can ask for
+   * @param actions what markers can ask for. {@link AutoAction#kWait} is always there as well
    */
   public AutoRunner(AutoFactory factory, List<AutoAction> actions) {
     m_factory = factory;
-    m_actions = actions.stream().collect(Collectors.toMap(AutoAction::name, Function.identity()));
+    m_actions = Stream.concat(actions.stream(), Stream.of(AutoAction.kWait))
+        .collect(Collectors.toMap(AutoAction::name, Function.identity()));
   }
 
   /** Starts the actions that have been asked for since the last call. */

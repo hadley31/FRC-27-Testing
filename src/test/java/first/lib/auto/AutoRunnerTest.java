@@ -181,6 +181,17 @@ class AutoRunnerTest {
     assertEquals(0.5, Timer.getTimestamp() - shotAt, 0.1, "and not the 0.1 s the action has by itself");
   }
 
+  /** The catalog says there is one, so a dashboard would show the robot waiting. */
+  @Test
+  void aPathCanEndWithAWait() {
+    double startedAt = Timer.getTimestamp();
+    AutoPath path = path("Out", kStart, kShootSpot, 0.05, marker(0.05, "Wait"));
+    start(new AutoPlan.Step.Drive(path, Optional.of(Seconds.of(0.4))));
+    runToEnd();
+
+    assertEquals(0.45, Timer.getTimestamp() - startedAt, 0.12);
+  }
+
   @Test
   void anActionCanBeAStepOfItsOwn() {
     AutoAction wait = AutoAction.kWait;

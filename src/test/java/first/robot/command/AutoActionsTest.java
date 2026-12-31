@@ -4,15 +4,20 @@ import static first.robot.util.Constants.RobotGeometryConstants.kRobotLengthWith
 import static first.robot.util.Constants.RobotGeometryConstants.kRobotWidthWithBumpers;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 
 import first.lib.auto.AutoAction;
 import first.lib.auto.AutoCatalog;
+import first.lib.auto.AutoPath;
 import first.lib.auto.AutoPreset;
+import first.lib.auto.AutoSide;
 import first.robot.FakeRobot;
 import first.robot.mechanism.drive.DriveHeadingController;
 import first.robot.mode.DynamicAutoMode;
@@ -57,10 +62,27 @@ class AutoActionsTest {
     assertEquals(List.of(), s_catalog.problems());
   }
 
+  /** On one side at least. A preset with the depot in it only works on the left. */
   @Test
   void everyPresetCanBeDriven() {
     for (AutoPreset preset : DynamicAutoMode.kPresets) {
-      assertEquals("", s_catalog.parse(preset.steps()).rejection(), preset.name());
+      List<String> rejections = Arrays.stream(AutoSide.values())
+          .map(side -> s_catalog.parse(preset.steps(), side).rejection())
+          .toList();
+      assertTrue(rejections.contains(""), preset.name() + ": " + rejections);
+    }
+  }
+
+  /** Mirrored, the path to the depot would drive the robot into the outpost, and the other way round. */
+  @Test
+  void pathsToWhatOnlyOneSideHasStayOnThatSide() {
+    for (AutoPath path : s_catalog.paths()) {
+      if (path.name().contains("Depot")) {
+        assertEquals(Optional.of(AutoSide.LEFT), path.onlySide(), path.name());
+      }
+      if (path.name().contains("Outpost")) {
+        assertEquals(Optional.of(AutoSide.RIGHT), path.onlySide(), path.name());
+      }
     }
   }
 }

@@ -37,7 +37,8 @@ final class TestPaths {
             name,
             List.of(sample(0.0, start, startSpeed), sample(seconds, end, endSpeed)),
             List.of(0),
-            List.of(markers)));
+            List.of(markers)),
+        true);
   }
 
   static EventMarker marker(double seconds, String action) {

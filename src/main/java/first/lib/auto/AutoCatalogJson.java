@@ -20,7 +20,8 @@ import choreo.trajectory.Trajectory;
  * An {@link AutoCatalog} as a dashboard reads it.
  *
  * <p>Positions and labels are for the side and the alliance the robot is on at the moment, so a dashboard
- * can draw and list everything as it comes without knowing how the field is laid out.
+ * can draw and list everything as it comes without knowing how the field is laid out. A path that this side
+ * does not have is where it was drawn.
  */
 final class AutoCatalogJson {
   /** How far apart in time the points of a path are. Plenty for a line on a small picture of the field. */
@@ -40,15 +41,16 @@ final class AutoCatalogJson {
   }
 
   /**
-   * @param id     what a step is called
-   * @param label  what to show for it
-   * @param opens  whether it can be the first path
-   * @param next   the ids of the paths that can come straight after it
-   * @param points {@code [x, y, heading]}, in meters and radians
+   * @param id       what a step is called
+   * @param label    what to show for it
+   * @param opens    whether it can be the first path
+   * @param next     the ids of the paths that can come straight after it, if they are on the same side
+   * @param onlySide the one side this can be driven on, or null if it can be mirrored
+   * @param points   {@code [x, y, heading]}, in meters and radians
    */
   private record Path(
-      String id, String label, double seconds, boolean opens, List<String> next, List<Marker> markers,
-      List<double[]> points) {
+      String id, String label, double seconds, boolean opens, List<String> next, String onlySide,
+      List<Marker> markers, List<double[]> points) {
   }
 
   /**
@@ -69,13 +71,12 @@ final class AutoCatalogJson {
   static String write(
       AutoCatalog catalog, List<AutoPreset> presets, List<String> problems, AutoSide side,
       Optional<Alliance> alliance, Time autoLength) {
-    boolean mirrored = side == AutoSide.RIGHT;
     boolean red = alliance.equals(Optional.of(Alliance.RED));
 
     return kGson.toJson(new Catalog(
         side.label(),
         autoLength.in(Seconds),
-        catalog.paths().stream().map(path -> describe(catalog, path, mirrored, red)).toList(),
+        catalog.paths().stream().map(path -> describe(catalog, path, side, red)).toList(),
         catalog.actions().stream()
             .filter(AutoAction::isAwaited)
             .map(action -> new Action(action.name(), action.timeLimit().get().in(Seconds)))
@@ -84,16 +85,17 @@ final class AutoCatalogJson {
         problems));
   }
 
-  private static Path describe(AutoCatalog catalog, AutoPath path, boolean mirrored, boolean red) {
-    Trajectory<SwerveSample> drawn = (mirrored ? path.mirrored() : path).trajectory();
-    Trajectory<SwerveSample> driven = red ? drawn.flipped() : drawn;
+  private static Path describe(AutoCatalog catalog, AutoPath path, AutoSide side, boolean red) {
+    Trajectory<SwerveSample> onBlue = path.on(side).orElse(path).trajectory();
+    Trajectory<SwerveSample> driven = red ? onBlue.flipped() : onBlue;
 
     return new Path(
         path.name(),
-        path.label(mirrored),
+        path.label(side),
         round(path.seconds()),
         catalog.openers().contains(path),
         catalog.successors(path).stream().map(AutoPath::name).toList(),
+        path.onlySide().map(AutoSide::label).orElse(null),
         path.markers().stream().map(marker -> describe(catalog, marker, driven)).toList(),
         points(driven));
   }

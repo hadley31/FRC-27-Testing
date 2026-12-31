@@ -1,5 +1,6 @@
 package first.lib.auto;
 
+import java.util.Arrays;
 import java.util.List;
 import java.util.Optional;
 import java.util.stream.Stream;
@@ -51,6 +52,10 @@ public final class AutoPlanner implements AutoCloseable {
   private record Request(List<String> steps, String side, Optional<Alliance> alliance) {
   }
 
+  /** The auto that will run, and what it was made from. */
+  private record Active(List<String> steps, AutoSide side, AutoPlan plan) {
+  }
+
   private final AutoSelection m_selection;
   private final AutoCatalog m_catalog;
   private final List<AutoPreset> m_presets;
@@ -60,8 +65,7 @@ public final class AutoPlanner implements AutoCloseable {
   private final Alert m_problemAlert;
 
   private Request m_request = null;
-  private AutoSide m_side = AutoSide.LEFT;
-  private AutoPlan m_plan = new AutoPlan(List.of());
+  private Active m_active = new Active(List.of(), AutoSide.LEFT, new AutoPlan(List.of()));
 
   /**
    * @param selection  what the dashboard writes to
@@ -82,10 +86,14 @@ public final class AutoPlanner implements AutoCloseable {
     m_problems = Stream.concat(
         catalog.problems().stream(),
         presets.stream().flatMap(preset -> {
-          String rejection = catalog.parse(preset.steps()).rejection();
-          return rejection.isEmpty()
+          // One side is enough, and which one is for whoever picks it to say.
+          List<String> rejections = Arrays.stream(AutoSide.values())
+              .map(side -> catalog.parse(preset.steps(), side).rejection())
+              .distinct()
+              .toList();
+          return rejections.contains("")
               ? Stream.empty()
-              : Stream.of("Preset '" + preset.name() + "' does not work. " + rejection);
+              : Stream.of("Preset '" + preset.name() + "' does not work. " + String.join(". ", rejections));
         })).toList();
     m_problemAlert.setText("Auto paths: " + String.join(". ", m_problems));
     m_problemAlert.set(!m_problems.isEmpty());
@@ -101,41 +109,48 @@ public final class AutoPlanner implements AutoCloseable {
     }
     m_request = request;
 
-    Optional<AutoSide> side = AutoSide.fromLabel(request.side());
-    side.ifPresent(accepted -> m_side = accepted);
+    Optional<AutoSide> asked = AutoSide.fromLabel(request.side());
+    AutoSide side = asked.orElse(m_active.side());
 
-    AutoCatalog.Result result = m_catalog.parse(request.steps());
-    String rejection = side.isEmpty()
+    AutoCatalog.Result result = m_catalog.parse(request.steps(), side);
+    String rejection = asked.isEmpty()
         ? "The side has to be Left or Right, not '" + request.side() + "'"
         : result.rejection();
-    List<String> steps = rejection.isEmpty() ? request.steps() : fallback();
 
     if (rejection.isEmpty()) {
-      m_selection.setLastAccepted(steps);
+      m_selection.setLastAccepted(request.steps());
+      m_active = new Active(request.steps(), side, result.plan().orElseThrow());
+    } else {
+      m_active = fallback(side);
     }
-    AutoPlan drawn = m_catalog.parse(steps).plan().orElseThrow();
-    m_plan = m_side == AutoSide.RIGHT ? drawn.mirrored() : drawn;
 
     m_rejectedAlert.setText(
         "The auto that was picked cannot run, so a different one will. " + rejection);
     m_rejectedAlert.set(!rejection.isEmpty());
     log("Accepted", rejection.isEmpty());
     log("RejectionReason", rejection);
-    Logger.recordOutput(m_selection.name() + "/ActivePlan", steps.toArray(String[]::new));
-    log("ActiveSide", m_side.label());
-    log("Catalog", AutoCatalogJson.write(
-        m_catalog, m_presets, m_problems, m_side, request.alliance(), m_autoLength));
+    Logger.recordOutput(m_selection.name() + "/ActivePlan", m_active.steps().toArray(String[]::new));
+    log("ActiveSide", m_active.side().label());
+    logCatalog(side);
   }
 
-  /** What to run in place of steps that do not make an auto. */
-  private List<String> fallback() {
+  /** What to run in place of steps that do not make an auto. On this side of the field if possible. */
+  private Active fallback(AutoSide side) {
     for (List<String> steps : List.of(m_selection.lastAccepted(), m_selection.defaultSteps())) {
-      if (m_catalog.parse(steps).plan().isPresent()) {
-        return steps;
+      for (AutoSide either : List.of(side, side.other())) {
+        Optional<AutoPlan> plan = m_catalog.parse(steps, either).plan();
+        if (plan.isPresent()) {
+          return new Active(steps, either, plan.get());
+        }
       }
     }
     // Even the one in code has stopped working. The alert about the problems says why.
-    return List.of();
+    return new Active(List.of(), side, new AutoPlan(List.of()));
+  }
+
+  private void logCatalog(AutoSide side) {
+    log("Catalog", AutoCatalogJson.write(
+        m_catalog, m_presets, m_problems, side, MatchState.getAlliance(), m_autoLength));
   }
 
   /** The auto to run. Calling this says that it is about to. */
@@ -144,8 +159,11 @@ public final class AutoPlanner implements AutoCloseable {
       // The robot was enabled without having been disabled first, as it is when it restarts mid-match.
       poll();
     }
+    // Until now the dashboard was shown the side it asked for. From here on it is shown what is running.
+    logCatalog(m_active.side());
+    m_request = null;
     publish(m_selection, State.RUNNING);
-    return m_plan;
+    return m_active.plan();
   }
 
   @Override

@@ -6,6 +6,7 @@ import static first.lib.auto.TestPaths.loaded;
 import static first.lib.auto.TestPaths.marker;
 import static first.lib.auto.TestPaths.path;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.wpilib.units.Units.Seconds;
 
@@ -39,12 +40,15 @@ class AutoPlannerTest {
   private static final AutoPath kOut = path(
       "LeftOut", kStart, kShootSpot, 2.0, marker(0.0, "Intake"), marker(2.0, "Shoot"), marker(2.0, "Shot"));
   private static final AutoPath kBack = path("LeftBack", kShootSpot, kStart, 1.0);
+  /** Only on the left. */
+  private static final AutoPath kDepot = new AutoPath(
+      "Depot", path("Depot", kShootSpot, kShootSpot, 1.0).trajectory(), false);
   private static final List<String> kDefault = List.of("LeftOut");
 
   private static TunableServer s_server;
 
   private final AutoCatalog m_catalog = new AutoCatalog(
-      loaded(kOut, kBack),
+      loaded(kOut, kBack, kDepot),
       List.of(
           AutoAction.started("Intake", AutoPlannerTest::nothing),
           AutoAction.awaited("Shoot", Seconds.of(5), AutoPlannerTest::nothing)),
@@ -192,6 +196,28 @@ class AutoPlannerTest {
     assertTrue(alert("rejected").orElseThrow().contains("not 'Middle'"));
   }
 
+  @Test
+  void anAutoWithAPathTheOtherSideDoesNotHaveStaysOnItsOwn() {
+    pick("LeftOut", "Depot");
+    pickSide("Right");
+
+    assertTrue(alert("rejected").orElseThrow().contains("'Depot' cannot be mirrored"));
+    assertEquals(-3.0, startY(m_planner.start()), 1e-9);
+
+    pick("LeftOut", "LeftBack");
+    assertEquals(Optional.empty(), alert("rejected"));
+    assertEquals(3.0, startY(m_planner.start()), 1e-9);
+  }
+
+  /** The robot is standing on the side that was picked, so that is the better one to fall back to. */
+  @Test
+  void theLastAutoThatWorkedMovesToTheSideThatWasPicked() {
+    pick("LeftOut", "LeftOut");
+    pickSide("Right");
+
+    assertEquals(3.0, startY(m_planner.start()), 1e-9);
+  }
+
   private static double startY(AutoPlan plan) {
     return plan.firstPath().orElseThrow().trajectory().getInitialPose(false).orElseThrow().getY();
   }
@@ -229,8 +255,9 @@ class AutoPlannerTest {
     assertEquals("LeftOut", out.get("id").getAsString());
     assertEquals("Left Out", out.get("label").getAsString());
     assertTrue(out.get("opens").getAsBoolean());
-    assertEquals("[\"LeftBack\"]", out.get("next").toString());
+    assertEquals("[\"LeftBack\",\"Depot\"]", out.get("next").toString());
     assertEquals("[[4.0,-3.0,0.0],[6.0,-1.0,1.57]]", out.get("points").toString());
+    assertFalse(out.has("onlySide"));
     assertEquals(
         "{\"action\":\"Shoot\",\"at\":2.0,\"known\":true,\"waits\":5.0,\"x\":6.0,\"y\":-1.0}",
         out.getAsJsonArray("markers").get(1).toString());
@@ -251,6 +278,12 @@ class AutoPlannerTest {
     assertEquals(-4.0, start.get(0).getAsDouble());
     assertEquals(-3.0, start.get(1).getAsDouble());
     assertEquals(-6.0, out.getAsJsonArray("markers").get(1).getAsJsonObject().get("x").getAsDouble());
+
+    // Not mirrored, as the depot does not move.
+    JsonObject depot = describe(AutoSide.RIGHT, Optional.of(Alliance.BLUE))
+        .getAsJsonArray("paths").get(2).getAsJsonObject();
+    assertEquals("Left", depot.get("onlySide").getAsString());
+    assertEquals("[6.0,-1.0,1.57]", depot.getAsJsonArray("points").get(0).toString());
   }
 
   private JsonObject describe(AutoSide side, Optional<Alliance> alliance) {

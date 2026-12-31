@@ -21,7 +21,11 @@ import first.robot.util.FieldConstants;
  * <p>There is nothing to do here for a new path. Draw it in Choreo, starting and ending at the named poses
  * other paths use, and give its event markers the names in {@link first.robot.command.AutoActions}. The
  * dashboard then offers it wherever it fits. A path can be the first one if it starts at rest on the
- * starting line. Draw paths on the left side of the field, as the dashboard can mirror them.
+ * starting line.
+ *
+ * <p>Draw paths on the left side of the field, as the dashboard can mirror them. If a path goes to something
+ * that only one side has, such as the depot or the outpost, draw it on that side, and put a marker called
+ * {@link first.lib.auto.AutoPath#kNoMirrorMarker No Mirror} on it. It is then only offered there.
  */
 @Autonomous(name = "Dynamic Auto", description = "Runs the auto that is on the dashboard's Auto tab")
 public class DynamicAutoMode extends AutoMode {

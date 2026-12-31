@@ -5,9 +5,10 @@ import static org.wpilib.units.Units.Seconds;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Deque;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.SequencedMap;
 import java.util.Set;
@@ -31,8 +32,9 @@ import first.lib.auto.AutoPaths.LoadedPath;
  * ends. That is measured from the paths themselves, so a path drawn in Choreo is offered wherever it fits
  * without anybody having to say so. In Choreo, ends that are meant to meet should use the same named pose.
  *
- * <p>All of it is measured on the paths as they were drawn. Both alliances and both sides of the field get
- * the same path moved as a whole, so what meets once meets everywhere.
+ * <p>Both alliances and both sides of the field get the same paths moved as a whole, so what meets once
+ * meets everywhere. The exception is a path that cannot be mirrored. It is only there on one side, and only
+ * meets the others as they are on that side.
  */
 public final class AutoCatalog {
   // How well the end of one path has to match the start of the next.
@@ -106,7 +108,8 @@ public final class AutoCatalog {
     for (EventMarker marker : path.markers()) {
       if (!m_actions.containsKey(marker.event)) {
         m_problems.add("'" + path.name() + "' has a marker called '" + marker.event
-            + "', which is not an action. There are: " + String.join(", ", m_actions.keySet()));
+            + "', which is not an action. There are: " + String.join(", ", m_actions.keySet())
+            + ", and " + AutoPath.kNoMirrorMarker);
       }
     }
 
@@ -115,24 +118,37 @@ public final class AutoCatalog {
 
   /** A path that nobody can ever pick is usually two ends that were meant to meet and do not. */
   private void addUnreachablePaths() {
-    Set<AutoPath> reached = new LinkedHashSet<>(openers());
-    Deque<AutoPath> queue = new ArrayDeque<>(reached);
-    while (!queue.isEmpty()) {
-      for (AutoPath next : successors(queue.poll())) {
-        if (reached.add(next)) {
-          queue.add(next);
-        }
-      }
+    Set<AutoPath> usable = new HashSet<>();
+    for (AutoSide side : AutoSide.values()) {
+      usable.addAll(reachable(side));
     }
 
     for (AutoPath path : m_paths.values()) {
-      if (!reached.contains(path)) {
+      if (!usable.contains(path)) {
         m_problems.add("'" + path.name() + "' cannot be used: it does not start at rest on the starting"
             + " line, and no path that can be used ends where it starts");
       }
     }
   }
 
+  /** The paths that some auto on this side of the field can get to. */
+  private Set<AutoPath> reachable(AutoSide side) {
+    Set<AutoPath> reached = new HashSet<>();
+    Deque<AutoPath> queue = new ArrayDeque<>(openers());
+    while (!queue.isEmpty()) {
+      AutoPath path = queue.poll();
+      if (isOn(path, side) && reached.add(path)) {
+        queue.addAll(successors(path));
+      }
+    }
+    return reached;
+  }
+
+  private static boolean isOn(AutoPath path, AutoSide side) {
+    return path.onlySide().map(side::equals).orElse(true);
+  }
+
+  /** Every path there is, as it was drawn. */
   public List<AutoPath> paths() {
     return List.copyOf(m_paths.values());
   }
@@ -155,7 +171,7 @@ public final class AutoCatalog {
     return m_paths.values().stream().filter(this::canOpen).toList();
   }
 
-  /** The paths that can be driven straight after another. */
+  /** The paths that can be driven straight after another, on a side of the field that has both. */
   public List<AutoPath> successors(AutoPath path) {
     return m_paths.values().stream().filter(next -> canFollow(path, next)).toList();
   }
@@ -166,6 +182,12 @@ public final class AutoCatalog {
   }
 
   private static boolean canFollow(AutoPath path, AutoPath next) {
+    // If both can be mirrored, either side will do.
+    AutoSide side = path.onlySide().or(next::onlySide).orElse(AutoSide.LEFT);
+    return isOn(next, side) && meet(path.on(side).get(), next.on(side).get());
+  }
+
+  private static boolean meet(AutoPath path, AutoPath next) {
     SwerveSample end = path.trajectory().samples().getLast();
     SwerveSample start = next.trajectory().samples().getFirst();
     ChassisVelocities endVelocity = end.getChassisVelocities();
@@ -189,9 +211,10 @@ public final class AutoCatalog {
    * in {@code Wait(1.5)} or {@code LeftTrenchFuelBumpShoot(3)}. That replaces the time limit of the action,
    * or of the awaited actions on the path.
    *
+   * @param side the side of the field to drive it on
    * @return the auto, or why there is none. No steps at all is an auto that does nothing.
    */
-  public Result parse(List<String> steps) {
+  public Result parse(List<String> steps, AutoSide side) {
     List<AutoPlan.Step> parsed = new ArrayList<>();
     AutoPath lastPath = null;
 
@@ -224,6 +247,10 @@ public final class AutoCatalog {
       if (path == null) {
         return Result.rejected(where + "there is no path or action called '" + name + "'");
       }
+      if (!isOn(path, side)) {
+        return Result.rejected(where + "'" + name + "' cannot be mirrored, so it only works on the "
+            + side.other().label().toLowerCase(Locale.ROOT));
+      }
       if (lastPath == null && !canOpen(path)) {
         return Result.rejected(where + "'" + name + "' cannot be the first path, as the robot cannot be"
             + " placed where it starts");
@@ -232,7 +259,7 @@ public final class AutoCatalog {
         return Result.rejected(
             where + "'" + name + "' does not start where '" + lastPath.name() + "' ends");
       }
-      parsed.add(new AutoPlan.Step.Drive(path, timeLimit));
+      parsed.add(new AutoPlan.Step.Drive(path.on(side).get(), timeLimit));
       lastPath = path;
     }
 
