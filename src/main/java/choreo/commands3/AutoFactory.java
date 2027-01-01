@@ -1,27 +1,9 @@
 // Copyright (c) Choreo contributors
 
-package choreo.auto;
+package choreo.commands3;
 
 import static org.wpilib.units.Units.Seconds;
 import static org.wpilib.util.ErrorMessages.requireNonNullParam;
-
-import java.util.HashMap;
-import java.util.List;
-import java.util.Optional;
-import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
-import java.util.function.Function;
-import java.util.function.Supplier;
-
-import org.wpilib.command3.Command;
-import org.wpilib.command3.Mechanism;
-import org.wpilib.command3.Scheduler;
-import org.wpilib.command3.Trigger;
-import org.wpilib.driverstation.Alliance;
-import org.wpilib.driverstation.MatchState;
-import org.wpilib.framework.RobotBase;
-import org.wpilib.hardware.hal.HAL;
-import org.wpilib.math.geometry.Pose2d;
 
 import choreo.Choreo.TrajectoryCache;
 import choreo.Choreo.TrajectoryLogger;
@@ -29,9 +11,24 @@ import choreo.trajectory.SwerveSample;
 import choreo.trajectory.Trajectory;
 import choreo.trajectory.TrajectorySample;
 import choreo.util.ChoreoAllianceFlipUtil;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Optional;
+import java.util.function.Consumer;
+import java.util.function.Function;
+import java.util.function.Supplier;
+import org.wpilib.command3.Command;
+import org.wpilib.command3.Mechanism;
+import org.wpilib.driverstation.Alliance;
+import org.wpilib.driverstation.MatchState;
+import org.wpilib.framework.OpModeRobot;
+import org.wpilib.framework.RobotBase;
+import org.wpilib.hardware.hal.HAL;
+import org.wpilib.hardware.hal.RobotMode;
+import org.wpilib.math.geometry.Pose2d;
 
 /**
- * A factory used to create {@link AutoRoutine}s and {@link AutoTrajectory}s.
+ * A factory used to create {@link AutoRoutine}s and {@link AutoTrajectory}s for Commands v3.
  *
  * @see <a href="https://choreo.autos/choreolib/auto-routines">Auto Routine Docs</a>
  */
@@ -66,8 +63,7 @@ public class AutoFactory {
     private HashMap<String, Command> bindings = new HashMap<>();
 
     /** Default constructor. */
-    public AutoBindings() {
-    }
+    public AutoBindings() {}
 
     /**
      * Binds a command to an event in all trajectories created by the factory using this bindings.
@@ -95,8 +91,8 @@ public class AutoFactory {
   private final Supplier<Pose2d> poseSupplier;
   private final Consumer<Pose2d> resetOdometry;
   private final Consumer<? extends TrajectorySample<?>> controller;
-  private final AllianceContext allianceCtx;
-  private final Mechanism driveSubsystem;
+  final AllianceContext allianceCtx;
+  private final Mechanism driveMechanism;
   private final AutoBindings bindings = new AutoBindings();
   private final TrajectoryLogger<? extends TrajectorySample<?>> trajectoryLogger;
   private final AutoRoutine voidRoutine;
@@ -113,65 +109,44 @@ public class AutoFactory {
    *     robot.
    * @param useAllianceFlipping If this is true, when on the red alliance, the path will be mirrored
    *     to the opposite side, while keeping the same coordinate system origin.
-   * @param driveSubsystem The drive {@link Mechanism} to require for {@link AutoTrajectory} {@link
+   * @param driveMechanism The drive {@link Mechanism} to require for {@link AutoTrajectory} {@link
    *     Command}s.
    * @param trajectoryLogger A {@link TrajectoryLogger} to log {@link Trajectory} as they start and
    *     finish.
-   * @see AutoChooser using this factory with AutoChooser to generate auto routines.
    */
   public <SampleType extends TrajectorySample<SampleType>> AutoFactory(
       Supplier<Pose2d> poseSupplier,
       Consumer<Pose2d> resetOdometry,
       Consumer<SampleType> controller,
       boolean useAllianceFlipping,
-      Mechanism driveSubsystem,
+      Mechanism driveMechanism,
       TrajectoryLogger<SampleType> trajectoryLogger) {
     requireNonNullParam(poseSupplier, "poseSupplier", "AutoFactory");
     requireNonNullParam(resetOdometry, "resetOdometry", "AutoFactory");
     requireNonNullParam(controller, "controller", "AutoFactory");
-    requireNonNullParam(driveSubsystem, "driveSubsystem", "AutoFactory");
+    requireNonNullParam(driveMechanism, "driveMechanism", "AutoFactory");
     requireNonNullParam(useAllianceFlipping, "useAllianceFlipping", "AutoFactory");
 
     this.poseSupplier = poseSupplier;
     this.resetOdometry = resetOdometry;
     this.controller = controller;
-    this.driveSubsystem = driveSubsystem;
+    this.driveMechanism = driveMechanism;
     this.allianceCtx = new AllianceContext(useAllianceFlipping, MatchState::getAlliance);
     this.trajectoryLogger = trajectoryLogger;
     HAL.reportUsage("ChoreoTrigger", 1, "AutoFactory");
 
-    voidRoutine = new AutoRoutine(this, "VOID-ROUTINE", allianceCtx) {
-      @Override
-      public Command cmd() {
-        return Command.noRequirements(coroutine -> {
-        }).named("VoidAutoRoutine");
-      }
-
-      @Override
-      public Command cmd(BooleanSupplier _finishCondition) {
-        return cmd();
-      }
-
-      @Override
-      public void poll() {
-      }
-
-      @Override
-      public void reset() {
-      }
-
-      @Override
-      public Trigger active() {
-        // Nothing polls this routine, and a trigger that has not been polled is always false. Left at
-        // that, every trajectoryCmd() would end on its first loop.
-        return new Trigger(Scheduler.getDefault(), this.loop(), () -> true) {
+    voidRoutine =
+        new AutoRoutine(this, "VOID-ROUTINE") {
           @Override
-          public boolean getAsBoolean() {
+          boolean isActive() {
             return true;
           }
+
+          @Override
+          void register(AutoTrajectory trajectory) {
+            // Never started or reset, and shared by every trajectoryCmd, so don't hold on to them.
+          }
         };
-      }
-    };
   }
 
   /**
@@ -186,39 +161,83 @@ public class AutoFactory {
    * @param controller A function that receives the current {@link ST} and controls the robot.
    * @param useAllianceFlipping If this returns true, when on the red alliance, the path will be
    *     mirrored to the opposite side, while keeping the same coordinate system origin.
-   * @param driveSubsystem The drive {@link Mechanism} to require for {@link AutoTrajectory} {@link
+   * @param driveMechanism The drive {@link Mechanism} to require for {@link AutoTrajectory} {@link
    *     Command}s.
-   * @see AutoChooser using this factory with AutoChooser to generate auto routines.
    */
   public <ST extends TrajectorySample<ST>> AutoFactory(
       Supplier<Pose2d> poseSupplier,
       Consumer<Pose2d> resetOdometry,
       Consumer<ST> controller,
       boolean useAllianceFlipping,
-      Mechanism driveSubsystem) {
+      Mechanism driveMechanism) {
     this(
         poseSupplier,
         resetOdometry,
         controller,
         useAllianceFlipping,
-        driveSubsystem,
-        (sample, isStart) -> {
-        });
+        driveMechanism,
+        (sample, isStart) -> {});
   }
 
   /**
-   * Creates a new {@link AutoRoutine}.
+   * Registers an autonomous routine as an opmode named {@code name}, shown on the Driver Station.
    *
-   * @param name The name of the {@link AutoRoutine}.
-   * @return A new {@link AutoRoutine}.
+   * <p>{@code body} does not run now. It runs each time the opmode is selected on the Driver
+   * Station, on a fresh {@link AutoRoutine}, which is what scopes the triggers and commands it
+   * creates to that opmode. The routine object is deliberately not returned, so it can't be built
+   * ahead of time (such as in the robot constructor) where it would not be scoped.
+   *
+   * <p>This does not publish the opmode to the Driver Station. Call {@link
+   * OpModeRobot#publishOpModes()} after registering all of your opmodes, such as at the end of the
+   * robot constructor, or the routine will not appear in the Driver Station's opmode list.
+   *
+   * <pre><code>
+   * factory.addRoutine(this, "Two Piece", routine -&gt; {
+   *   var first = routine.trajectory("first");
+   *   var second = routine.trajectory("second");
+   *   routine.active().onTrue(first.resetOdometry().andThen(first.cmd()).withAutomaticName());
+   *   first.chain(second);
+   * });
+   * </code></pre>
+   *
+   * @param robot The robot to register the opmode with.
+   * @param name The name of the opmode, as shown on the Driver Station. Must be unique among
+   *     autonomous opmodes.
+   * @param body A function that receives the new routine and sets up its triggers.
    */
-  public AutoRoutine newRoutine(String name) {
+  public void addRoutine(OpModeRobot robot, String name, Consumer<AutoRoutine> body) {
+    addRoutine(robot, name, "", body);
+  }
+
+  /**
+   * Registers an autonomous routine as an opmode named {@code name} in the given group, shown on
+   * the Driver Station.
+   *
+   * @param robot The robot to register the opmode with.
+   * @param name The name of the opmode, as shown on the Driver Station. Must be unique among
+   *     autonomous opmodes.
+   * @param group The group the opmode is listed under on the Driver Station.
+   * @param body A function that receives the new routine and sets up its triggers.
+   * @see #addRoutine(OpModeRobot, String, Consumer)
+   */
+  public void addRoutine(OpModeRobot robot, String name, String group, Consumer<AutoRoutine> body) {
+    requireNonNullParam(robot, "robot", "addRoutine");
+    requireNonNullParam(name, "name", "addRoutine");
+    requireNonNullParam(group, "group", "addRoutine");
+    requireNonNullParam(body, "body", "addRoutine");
+    robot.addOpMode(RobotMode.AUTONOMOUS, name, group, () -> buildRoutine(name, body));
+  }
+
+  /** Builds a routine. Runs when its opmode is selected, so the routine's triggers are scoped. */
+  private AutoRoutine buildRoutine(String name, Consumer<AutoRoutine> body) {
     // Clear cache in simulation to allow a form of "hot-reloading" trajectories
     if (RobotBase.isSimulation()) {
       trajectoryCache.clear();
     }
 
-    return new AutoRoutine(this, name, allianceCtx);
+    var routine = new AutoRoutine(this, name);
+    body.accept(routine);
+    return routine;
   }
 
   /**
@@ -228,7 +247,8 @@ public class AutoFactory {
    * @see AutoRoutine#trajectory(String)
    */
   AutoTrajectory trajectory(String trajectoryName, AutoRoutine routine, boolean useBindings) {
-    Optional<? extends Trajectory<?>> optTrajectory = trajectoryCache.loadTrajectory(trajectoryName);
+    Optional<? extends Trajectory<?>> optTrajectory =
+        trajectoryCache.loadTrajectory(trajectoryName);
     Trajectory<?> trajectory;
     if (optTrajectory.isPresent()) {
       trajectory = optTrajectory.get();
@@ -246,7 +266,8 @@ public class AutoFactory {
    */
   AutoTrajectory trajectory(
       String trajectoryName, final int splitIndex, AutoRoutine routine, boolean useBindings) {
-    Optional<? extends Trajectory<?>> optTrajectory = trajectoryCache.loadTrajectory(trajectoryName, splitIndex);
+    Optional<? extends Trajectory<?>> optTrajectory =
+        trajectoryCache.loadTrajectory(trajectoryName, splitIndex);
     Trajectory<?> trajectory;
     if (optTrajectory.isPresent()) {
       trajectory = optTrajectory.get();
@@ -290,42 +311,35 @@ public class AutoFactory {
         solidController,
         allianceCtx,
         (TrajectoryLogger<ST>) trajectoryLogger,
-        driveSubsystem,
+        driveMechanism,
         routine,
         useBindings ? bindings : new AutoBindings());
   }
 
   /**
-   * Warms up Choreo to ensure that there is no delay at the start of auto. It is recommended to
-   * schedule this command in your Robot constructor, like so:
+   * Warms up Choreo so there is no delay at the start of auto. Schedule this command in your Robot
+   * constructor:
    *
    * <pre><code>
    *     Scheduler.getDefault().schedule(autoFactory.warmupCmd());
    * </code></pre>
    *
-   * <p>Whether this command can actually run while disabled depends on whether {@code
-   * driveSubsystem} is {@link Mechanism#controllableDuringDisabled() controllable during disabled}.
+   * <p>The command requires no mechanisms, so it can run while the robot is disabled.
    *
    * @return A command that warms up Choreo's autonomous functionality.
    */
   public Command warmupCmd() {
     var autoTraj = trajectory("", voidRoutine, false);
     autoTraj.suppressWarnings();
-    Command warmup = autoTraj.cmd().withTimeout(Seconds.of(0.5));
-    return Command.noRequirements(coroutine -> coroutine.await(warmup))
-        .named("Choreo Warmup Command");
+    return autoTraj.warmupCmd().withTimeout(Seconds.of(0.5));
   }
 
   /**
    * Creates a new {@link AutoTrajectory} command to be used in an auto routine.
    *
-   * <p><b>Important </b>
-   *
-   * <p>{@link #trajectoryCmd} and {@link #trajectory} methods should not be mixed in the same auto
-   * routine. {@link #trajectoryCmd} is used as an escape hatch for teams that don't need the
-   * benefits of the {@link #trajectory} method and its {@link Trigger} API. {@link #trajectoryCmd}
-   * does not invoke bindings added via calling {@link #bind} or {@link AutoBindings} passed into
-   * the factory constructor.
+   * <p>Don't mix {@link #trajectoryCmd} and {@link AutoRoutine#trajectory} in the same auto
+   * routine. {@link #trajectoryCmd} is an escape hatch for teams that don't need the trigger API,
+   * and it does not run bindings added with {@link #bind}.
    *
    * @param trajectoryName The name of the trajectory to use.
    * @return A new {@link AutoTrajectory}.
@@ -337,13 +351,7 @@ public class AutoFactory {
   /**
    * Creates a new {@link AutoTrajectory} command to be used in an auto routine.
    *
-   * <p><b>Important </b>
-   *
-   * <p>{@link #trajectoryCmd} and {@link #trajectory} methods should not be mixed in the same auto
-   * routine. {@link #trajectoryCmd} is used as an escape hatch for teams that don't need the
-   * benefits of the {@link #trajectory} method and its {@link Trigger} API. {@link #trajectoryCmd}
-   * does not invoke bindings added via calling {@link #bind} or {@link AutoBindings} passed into
-   * the factory constructor.
+   * <p>See {@link #trajectoryCmd(String)} for caveats.
    *
    * @param trajectoryName The name of the trajectory to use.
    * @param splitIndex The index of the split trajectory to use.
@@ -361,13 +369,7 @@ public class AutoFactory {
   /**
    * Creates a new {@link AutoTrajectory} command to be used in an auto routine.
    *
-   * <p><b>Important </b>
-   *
-   * <p>{@link #trajectoryCmd} and {@link #trajectory} methods should not be mixed in the same auto
-   * routine. {@link #trajectoryCmd} is used as an escape hatch for teams that don't need the
-   * benefits of the {@link #trajectory} method and its {@link Trigger} API. {@link #trajectoryCmd}
-   * does not invoke bindings added via calling {@link #bind} or {@link AutoBindings} passed into
-   * the factory constructor.
+   * <p>See {@link #trajectoryCmd(String)} for caveats.
    *
    * @param trajectoryName The name of the trajectory to use.
    * @param transform A function that takes in the loaded trajectory and applies a transformation to
@@ -382,13 +384,7 @@ public class AutoFactory {
   /**
    * Creates a new {@link AutoTrajectory} command to be used in an auto routine.
    *
-   * <p><b>Important </b>
-   *
-   * <p>{@link #trajectoryCmd} and {@link #trajectory} methods should not be mixed in the same auto
-   * routine. {@link #trajectoryCmd} is used as an escape hatch for teams that don't need the
-   * benefits of the {@link #trajectory} method and its {@link Trigger} API. {@link #trajectoryCmd}
-   * does not invoke bindings added via calling {@link #bind} or {@link AutoBindings} passed into
-   * the factory constructor.
+   * <p>See {@link #trajectoryCmd(String)} for caveats.
    *
    * @param trajectoryName The name of the trajectory to use.
    * @param splitIndex The index of the split trajectory to use.
@@ -401,13 +397,7 @@ public class AutoFactory {
   /**
    * Creates a new {@link AutoTrajectory} command to be used in an auto routine.
    *
-   * <p><b>Important </b>
-   *
-   * <p>{@link #trajectoryCmd} and {@link #trajectory} methods should not be mixed in the same auto
-   * routine. {@link #trajectoryCmd} is used as an escape hatch for teams that don't need the
-   * benefits of the {@link #trajectory} method and its {@link Trigger} API. {@link #trajectoryCmd}
-   * does not invoke bindings added via calling {@link #bind} or {@link AutoBindings} passed into
-   * the factory constructor.
+   * <p>See {@link #trajectoryCmd(String)} for caveats.
    *
    * @param <ST> {@link choreo.trajectory.DifferentialSample} or {@link
    *     choreo.trajectory.SwerveSample}
@@ -460,9 +450,9 @@ public class AutoFactory {
    *     supplied Optional is empty.
    */
   public Command resetOdometry(Supplier<Optional<Pose2d>> pose) {
-    return driveSubsystem
-        .run(coroutine -> pose.get().ifPresent(resetOdometry))
-        .named("ResetOdometry");
+    return Command.requiring(driveMechanism)
+        .executing(coroutine -> pose.get().ifPresent(resetOdometry))
+        .named("Choreo_ResetOdometry");
   }
 
   /**
@@ -476,11 +466,13 @@ public class AutoFactory {
    */
   public Command resetOdometry(Optional<Pose2d> pose, boolean doFlipForAlliance) {
     if (pose.isEmpty()) {
-      // equivalent to a no-op requiring driveSubsystem.
-      return driveSubsystem.run(coroutine -> {
-      }).named("ResetOdometry");
+      // equivalent to a no-op that still requires the drive mechanism.
+      return Command.requiring(driveMechanism)
+          .executing(coroutine -> {})
+          .named("Choreo_ResetOdometry");
     }
-    Supplier<Optional<Pose2d>> supplier = doFlipForAlliance ? allianceCtx.getFlippedPose(pose) : (() -> pose);
+    Supplier<Optional<Pose2d>> supplier =
+        doFlipForAlliance ? allianceCtx.getFlippedPose(pose) : (() -> pose);
     return resetOdometry(supplier);
   }
 

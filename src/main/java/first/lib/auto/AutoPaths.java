@@ -18,6 +18,7 @@ import com.google.gson.JsonParser;
 import choreo.Choreo;
 import choreo.trajectory.SwerveSample;
 import choreo.trajectory.Trajectory;
+import first.lib.util.ChoreoCoordinates;
 
 /**
  * Reads the paths Choreo saved into the deploy directory.
@@ -65,6 +66,7 @@ public final class AutoPaths {
 
     if (cached == null || cached.lastModified() != file.lastModified()) {
       Trajectory<SwerveSample> trajectory = Choreo.<SwerveSample>loadTrajectory(name)
+          .map(ChoreoCoordinates::fromBlueCorner)
           .orElseGet(() -> new Trajectory<SwerveSample>(name, List.of(), List.of(), List.of()));
 
       // From the file, as a path that cannot be mirrored must not be just because it has to be generated

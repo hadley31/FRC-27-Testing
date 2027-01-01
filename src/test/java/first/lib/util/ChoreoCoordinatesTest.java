@@ -1,21 +1,26 @@
-package choreo;
+package first.lib.util;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.List;
+
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
 import org.wpilib.hardware.hal.HAL;
 
+import choreo.Choreo;
 import choreo.trajectory.SwerveSample;
 import choreo.trajectory.Trajectory;
+import first.lib.auto.AutoPath;
+import first.lib.auto.AutoPaths;
 
 /**
  * Pins the move from the coordinates Choreo saves, measured from the blue corner, to the ones the
  * robot uses, measured from the center of the field.
  */
-class TrajectoryCoordinatesTest {
+class ChoreoCoordinatesTest {
   private static final double kEpsilon = 1e-9;
 
   /** Half of the 16.541 m by 8.0692 m field that Choreo draws. */
@@ -23,27 +28,30 @@ class TrajectoryCoordinatesTest {
   private static final double kHalfWidth = 4.0346;
 
   /** One metre from the blue wall, two from the blue corner's side, driving at the red wall. */
-  private static final String kSaved = """
-      {"name": "Test", "version": %d, "events": [], "trajectory": {
-        "sampleType": "Swerve", "splits": [0], "samples": [
-          {"t": 0, "x": 1, "y": 2, "heading": 0, "vx": 3, "vy": 0.5, "omega": 0.25,
-           "ax": 1, "ay": -1, "alpha": 0.75, "fx": [1, 2, 3, 4], "fy": [5, 6, 7, 8]}]}}
-      """.formatted(choreo.util.TrajSchemaVersion.TRAJ_SCHEMA_VERSION);
+  private static final Trajectory<SwerveSample> kSaved = new Trajectory<>(
+      "Test",
+      List.of(new SwerveSample(
+          0.0, 1.0, 2.0, 0.0, 3.0, 0.5, 0.25, 1.0, -1.0, 0.75,
+          new double[] {1, 2, 3, 4}, new double[] {5, 6, 7, 8})),
+      List.of(0),
+      List.of());
 
   @BeforeAll
   static void initializeHal() {
     HAL.initialize();
   }
 
-  private static SwerveSample load() {
-    @SuppressWarnings("unchecked")
-    var trajectory = (Trajectory<SwerveSample>) Choreo.loadTrajectoryString(kSaved);
-    return trajectory.samples().get(0);
+  private static AutoPath load() {
+    return new AutoPath("Test", ChoreoCoordinates.fromBlueCorner(kSaved), true);
+  }
+
+  private static SwerveSample onlySample(Trajectory<SwerveSample> trajectory) {
+    return trajectory.samples().getFirst();
   }
 
   @Test
   void aSavedPathIsMeasuredFromTheCenterOnceLoaded() {
-    SwerveSample sample = load();
+    SwerveSample sample = onlySample(load().trajectory());
 
     assertEquals(kHalfLength - 1.0, sample.x, kEpsilon);
     assertEquals(kHalfWidth - 2.0, sample.y, kEpsilon);
@@ -62,13 +70,23 @@ class TrajectoryCoordinatesTest {
 
   @Test
   void theRedVersionOfAPathIsTurnedAroundTheCenterOfTheField() {
-    SwerveSample blue = load();
-    SwerveSample red = blue.flipped();
+    SwerveSample blue = onlySample(load().trajectory());
+    SwerveSample red = onlySample(load().trajectory().flipped());
 
     assertEquals(-blue.x, red.x, kEpsilon);
     assertEquals(-blue.y, red.y, kEpsilon);
     assertEquals(1.0, red.getPose().getRotation().getCos(), kEpsilon, "facing the blue wall");
     assertEquals(3.0, red.vx, kEpsilon);
+  }
+
+  @Test
+  void theMirroredVersionOfAPathIsOnTheOtherSideOfTheMiddle() {
+    SwerveSample left = onlySample(load().trajectory());
+    SwerveSample right = onlySample(load().mirrored().trajectory());
+
+    assertEquals(left.x, right.x, kEpsilon);
+    assertEquals(-left.y, right.y, kEpsilon);
+    assertEquals(-left.vy, right.vy, kEpsilon);
   }
 
   /**
@@ -78,10 +96,10 @@ class TrajectoryCoordinatesTest {
   @Test
   void everyDeployedPathStaysOnTheField() {
     for (String name : Choreo.availableTrajectories()) {
-      var trajectory = Choreo.<SwerveSample>loadTrajectory(name);
-      assertTrue(trajectory.isPresent(), name + " could not be loaded");
+      AutoPath path = AutoPaths.load(name);
+      assertTrue(path.isUsable(), name + " could not be loaded");
 
-      for (SwerveSample sample : trajectory.get().samples()) {
+      for (SwerveSample sample : path.trajectory().samples()) {
         assertTrue(
             Math.abs(sample.x) <= kHalfLength && Math.abs(sample.y) <= kHalfWidth,
             "%s leaves the field at %.2f s, at (%.2f, %.2f)"

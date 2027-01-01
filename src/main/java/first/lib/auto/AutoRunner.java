@@ -19,7 +19,7 @@ import org.wpilib.driverstation.MatchState;
 import org.wpilib.system.Timer;
 import org.wpilib.units.measure.Time;
 
-import choreo.auto.AutoFactory;
+import choreo.commands3.AutoFactory;
 import choreo.trajectory.EventMarker;
 
 /**
@@ -40,8 +40,8 @@ import choreo.trajectory.EventMarker;
  * <h2>Why Choreo's own event bindings are not used</h2>
  *
  * <p>Choreo stops the clock its triggers go by as soon as a path ends, so a marker on the last waypoint,
- * where a shot belongs, never goes off. It also raises an alert for every path without a marker for every
- * binding.
+ * where a shot belongs, now and then never goes off. It also raises an alert for every path without a marker
+ * for every binding.
  */
 public final class AutoRunner {
   /** The priority of the auto's command: above every action, so that no action can take it down. */

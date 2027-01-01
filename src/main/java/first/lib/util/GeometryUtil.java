@@ -12,8 +12,6 @@ import org.wpilib.math.geometry.Translation2d;
 import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.units.measure.Angle;
 
-import choreo.util.ChoreoAllianceFlipUtil.Flipper;
-
 public class GeometryUtil {
   /**
    * The direction from one point to another.
@@ -82,18 +80,18 @@ public class GeometryUtil {
   }
 
   public static Translation2d flip(Translation2d translation) {
-    return Flipper.FRC_CURRENT.flip(translation);
+    return ChoreoCoordinates.ALLIANCE_FLIP.flip(translation);
   }
 
   public static Pose2d flip(Pose2d pose) {
-    return Flipper.FRC_CURRENT.flip(pose);
+    return ChoreoCoordinates.ALLIANCE_FLIP.flip(pose);
   }
 
   public static Translation3d flip(Translation3d translation) {
-    return Flipper.FRC_CURRENT.flip(translation);
+    return ChoreoCoordinates.ALLIANCE_FLIP.flip(translation);
   }
 
   public static Pose3d flip(Pose3d pose) {
-    return Flipper.FRC_CURRENT.flip(pose);
+    return ChoreoCoordinates.ALLIANCE_FLIP.flip(pose);
   }
 }

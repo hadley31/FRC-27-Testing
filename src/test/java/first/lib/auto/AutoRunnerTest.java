@@ -29,7 +29,7 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.simulation.DriverStationSim;
 import org.wpilib.system.Timer;
 
-import choreo.auto.AutoFactory;
+import choreo.commands3.AutoFactory;
 import choreo.trajectory.SwerveSample;
 import first.robot.FakeRobot;
 

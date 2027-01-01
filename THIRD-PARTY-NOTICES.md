@@ -14,7 +14,7 @@ code, which is what this file and the [`licenses/`](licenses/) directory provide
 | Project | Where it lives in this repo | How it is used | License |
 | --- | --- | --- | --- |
 | **WPILib** | `src/main/java/first/Main.java`, `src/main/java/first/robot/Robot.java` (project template), plus the WPILib libraries resolved by Gradle | Library dependency + template files | BSD 3-Clause — [`WPILib-License.md`](WPILib-License.md) |
-| **ChoreoLib** (Choreo) | `src/main/java/choreo/` | Vendored source | BSD 3-Clause — [`licenses/Choreo-LICENSE.txt`](licenses/Choreo-LICENSE.txt) |
+| **ChoreoLib** (Choreo) | `src/main/java/choreo/` | Vendored source, unmodified | BSD 3-Clause — [`licenses/Choreo-LICENSE.txt`](licenses/Choreo-LICENSE.txt) |
 | **BLine** | `src/main/java/BLine/` | Vendored source, modified | BSD 3-Clause — [`licenses/BLine-LICENSE.txt`](licenses/BLine-LICENSE.txt) |
 | **PathPlanner** | `src/main/java/BLine/FlippingUtil.java` | Vendored source (reached via BLine, which copied this class) | MIT — [`licenses/PathPlanner-LICENSE.txt`](licenses/PathPlanner-LICENSE.txt) |
 | **AdvantageKit** (Littleton Robotics) | `vendordeps/AdvantageKit.json`; libraries resolved by Gradle | Library dependency | BSD 3-Clause — [`licenses/AdvantageKit-LICENSE.txt`](licenses/AdvantageKit-LICENSE.txt) |
@@ -26,6 +26,9 @@ separately, so both licenses are included.
 
 ## Notes on modifications
 
+- `src/main/java/choreo/` is an unmodified copy of ChoreoLib for WPILib 2027, from
+  [SleipnirGroup/Choreo](https://github.com/SleipnirGroup/Choreo) at commit `c94038a`: the classes in
+  `choreolib/src/main` and, for Commands v3, those in `choreolib/src/commands3`.
 - `src/main/java/BLine/` has been modified from upstream BLine to target WPILib 2027
   and Commands v3: the command framework was migrated from Commands v2 to Commands v3,
   WPILib APIs were updated to their 2027 equivalents, and `JsonUtils` was reimplemented

@@ -13,7 +13,7 @@ import org.wpilib.math.geometry.Pose2d;
 import org.wpilib.math.kinematics.ChassisVelocities;
 import org.wpilib.opmode.PeriodicOpMode;
 
-import choreo.auto.AutoFactory;
+import choreo.commands3.AutoFactory;
 import first.lib.auto.AutoAction;
 import first.lib.auto.AutoPath;
 import first.lib.auto.AutoPaths;

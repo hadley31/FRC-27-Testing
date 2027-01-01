@@ -1,29 +1,12 @@
 // Copyright (c) Choreo contributors
 
-package choreo.auto;
+package choreo.commands3;
 
 import static choreo.util.ChoreoAlert.allianceNotReady;
 
-import java.util.Optional;
-import java.util.OptionalInt;
-import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
-import java.util.function.Supplier;
-
-import org.wpilib.command3.Command;
-import org.wpilib.command3.Mechanism;
-import org.wpilib.command3.Scheduler;
-import org.wpilib.command3.Trigger;
-import org.wpilib.math.geometry.Pose2d;
-import org.wpilib.math.geometry.Rotation2d;
-import org.wpilib.math.geometry.Translation2d;
-import org.wpilib.math.kinematics.ChassisVelocities;
-import org.wpilib.system.Timer;
-import org.wpilib.util.Alert.Level;
-
 import choreo.Choreo.TrajectoryLogger;
-import choreo.auto.AutoFactory.AllianceContext;
-import choreo.auto.AutoFactory.AutoBindings;
+import choreo.commands3.AutoFactory.AllianceContext;
+import choreo.commands3.AutoFactory.AutoBindings;
 import choreo.trajectory.DifferentialSample;
 import choreo.trajectory.SwerveSample;
 import choreo.trajectory.Trajectory;
@@ -31,6 +14,19 @@ import choreo.trajectory.TrajectorySample;
 import choreo.util.ChoreoAlert;
 import choreo.util.ChoreoAlert.MultiAlert;
 import choreo.util.ChoreoAllianceFlipUtil;
+import java.util.Optional;
+import java.util.function.BooleanSupplier;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
+import org.wpilib.command3.Command;
+import org.wpilib.command3.Coroutine;
+import org.wpilib.command3.Mechanism;
+import org.wpilib.command3.Trigger;
+import org.wpilib.math.geometry.Pose2d;
+import org.wpilib.math.geometry.Rotation2d;
+import org.wpilib.math.geometry.Translation2d;
+import org.wpilib.system.Timer;
+import org.wpilib.util.Alert.Level;
 
 /**
  * A class that represents a trajectory that can be used in an autonomous routine and have triggers
@@ -44,17 +40,19 @@ public class AutoTrajectory {
   // code. This also makes the places with generics exposed to users few
   // and far between. This helps with more novice users
 
-  private static final MultiAlert triggerTimeNegative = ChoreoAlert
-      .multiAlert(causes -> "Trigger time cannot be negative for " + causes, Level.HIGH);
-  private static final MultiAlert triggerTimeAboveMax = ChoreoAlert.multiAlert(
-      causes -> "Trigger time cannot be greater than total trajectory time for " + causes + ".",
-      Level.HIGH);
-  private static final MultiAlert eventNotFound = ChoreoAlert
-      .multiAlert(causes -> "Event Markers " + causes + " not found.", Level.HIGH);
-  private static final MultiAlert noSamples = ChoreoAlert
-      .multiAlert(causes -> "Trajectories " + causes + " have no samples.", Level.HIGH);
-  private static final MultiAlert noInitialPose = ChoreoAlert.multiAlert(
-      causes -> "Unable to get initial pose for trajectories " + causes + ".", Level.HIGH);
+  private static final MultiAlert triggerTimeNegative =
+      ChoreoAlert.multiAlert(causes -> "Trigger time cannot be negative for " + causes, Level.HIGH);
+  private static final MultiAlert triggerTimeAboveMax =
+      ChoreoAlert.multiAlert(
+          causes -> "Trigger time cannot be greater than total trajectory time for " + causes + ".",
+          Level.HIGH);
+  private static final MultiAlert eventNotFound =
+      ChoreoAlert.multiAlert(causes -> "Event Markers " + causes + " not found.", Level.HIGH);
+  private static final MultiAlert noSamples =
+      ChoreoAlert.multiAlert(causes -> "Trajectories " + causes + " have no samples.", Level.HIGH);
+  private static final MultiAlert noInitialPose =
+      ChoreoAlert.multiAlert(
+          causes -> "Unable to get initial pose for trajectories " + causes + ".", Level.HIGH);
 
   final String name;
   final Trajectory<? extends TrajectorySample<?>> trajectory;
@@ -63,18 +61,21 @@ public class AutoTrajectory {
   final Consumer<Pose2d> resetOdometry;
   final Consumer<? extends TrajectorySample<?>> controller;
   final AllianceContext allianceCtx;
-  final Mechanism driveSubsystem;
+  final Mechanism driveMechanism;
   final AutoRoutine routine;
   final AutoBindings bindings;
 
   private final Timer activeTimer = new Timer();
   private final Timer inactiveTimer = new Timer();
 
-  /** If this trajectory us currently running */
+  /** If this trajectory is currently running. */
   private boolean isActive = false;
 
   /** If the trajectory ran to completion. */
   private boolean isCompleted = false;
+
+  /** Set by the command body when it finishes without being cancelled. */
+  private boolean finishedNaturally = false;
 
   /** Whether to suppress warnings for this trajectory. */
   private boolean warnUser = true;
@@ -85,11 +86,12 @@ public class AutoTrajectory {
    * @param name The trajectory name.
    * @param trajectory The trajectory samples.
    * @param poseSupplier The pose supplier.
+   * @param resetOdometry The odometry reset function.
    * @param controller The controller function.
    * @param allianceCtx The alliance context.
    * @param trajectoryLogger Optional trajectory logger.
-   * @param driveSubsystem Drive subsystem.
-   * @param routine Event loop.
+   * @param driveMechanism Drive mechanism.
+   * @param routine The routine this trajectory belongs to.
    * @param bindings {@link AutoFactory}
    */
   <SampleType extends TrajectorySample<SampleType>> AutoTrajectory(
@@ -100,7 +102,7 @@ public class AutoTrajectory {
       Consumer<SampleType> controller,
       AllianceContext allianceCtx,
       TrajectoryLogger<SampleType> trajectoryLogger,
-      Mechanism driveSubsystem,
+      Mechanism driveMechanism,
       AutoRoutine routine,
       AutoBindings bindings) {
     this.name = name;
@@ -109,10 +111,11 @@ public class AutoTrajectory {
     this.resetOdometry = resetOdometry;
     this.controller = controller;
     this.allianceCtx = allianceCtx;
-    this.driveSubsystem = driveSubsystem;
+    this.driveMechanism = driveMechanism;
     this.routine = routine;
     this.trajectoryLogger = trajectoryLogger;
     this.bindings = bindings;
+    routine.register(this);
 
     bindings.getBindings().forEach((key, value) -> active().and(atTime(key)).onTrue(value));
   }
@@ -125,23 +128,28 @@ public class AutoTrajectory {
     }
     var sample = sampleOpt.get();
     if (sample instanceof SwerveSample) {
-      TrajectoryLogger<SwerveSample> swerveLogger = (TrajectoryLogger<SwerveSample>) trajectoryLogger;
+      TrajectoryLogger<SwerveSample> swerveLogger =
+          (TrajectoryLogger<SwerveSample>) trajectoryLogger;
       Trajectory<SwerveSample> swerveTrajectory = (Trajectory<SwerveSample>) trajectory;
       swerveLogger.accept(swerveTrajectory, starting);
     } else if (sample instanceof DifferentialSample) {
-      TrajectoryLogger<DifferentialSample> differentialLogger = (TrajectoryLogger<DifferentialSample>) trajectoryLogger;
-      Trajectory<DifferentialSample> differentialTrajectory = (Trajectory<DifferentialSample>) trajectory;
+      TrajectoryLogger<DifferentialSample> differentialLogger =
+          (TrajectoryLogger<DifferentialSample>) trajectoryLogger;
+      Trajectory<DifferentialSample> differentialTrajectory =
+          (Trajectory<DifferentialSample>) trajectory;
       differentialLogger.accept(differentialTrajectory, starting);
     }
-    ;
   }
 
   private void cmdInitialize() {
+    activeTimer.reset();
     activeTimer.start();
     inactiveTimer.stop();
     inactiveTimer.reset();
     isActive = true;
     isCompleted = false;
+    finishedNaturally = false;
+    routine.trajectoryStarted();
     logTrajectory(true);
   }
 
@@ -169,9 +177,11 @@ public class AutoTrajectory {
   private void cmdEnd(boolean interrupted) {
     activeTimer.stop();
     activeTimer.reset();
+    inactiveTimer.reset();
     inactiveTimer.start();
     isActive = false;
     isCompleted = !interrupted;
+    routine.trajectoryEnded();
 
     if (!interrupted && allianceCtx.allianceKnownOrIgnored()) {
       var sampleOpt = trajectory.getFinalSample(allianceCtx.doFlip());
@@ -196,50 +206,73 @@ public class AutoTrajectory {
         || !allianceCtx.allianceKnownOrIgnored();
   }
 
+  /** The body of the trajectory following command. */
+  private void cmdBody(Coroutine coroutine) {
+    cmdInitialize();
+    while (!cmdIsFinished()) {
+      cmdExecute();
+      coroutine.yield();
+    }
+    finishedNaturally = true;
+  }
+
+  /** Clears the run state of this trajectory. Called when its routine starts. */
+  void reset() {
+    activeTimer.stop();
+    activeTimer.reset();
+    inactiveTimer.stop();
+    inactiveTimer.reset();
+    isActive = false;
+    isCompleted = false;
+    finishedNaturally = false;
+  }
+
   /** Suppresses warnings for this trajectory. */
   void suppressWarnings() {
     warnUser = false;
   }
 
   /**
-   * Creates a command that allocates the drive subsystem and follows the trajectory using the
-   * factories control function
+   * Creates a command that follows the trajectory using the factory's control function, without
+   * requiring the drive mechanism. Used to warm up Choreo, including while disabled.
+   *
+   * @return The command that will follow the trajectory
+   */
+  Command warmupCmd() {
+    return Command.noRequirements(this::cmdBody)
+        .whenExited(() -> cmdEnd(!finishedNaturally))
+        .named("Trajectory_" + name);
+  }
+
+  /**
+   * Creates a command that requires the drive mechanism and follows the trajectory using the
+   * factory's control function.
    *
    * @return The command that will follow the trajectory
    */
   public Command cmd() {
     if (trajectory.samples().isEmpty() && warnUser) {
-      return driveSubsystem.run(coroutine -> noSamples.addCause(name)).named("Trajectory_" + name);
+      return Command.requiring(driveMechanism)
+          .executing(coroutine -> noSamples.addCause(name))
+          .named("Trajectory_" + name);
     }
-    return driveSubsystem
-        .run(
-            coroutine -> {
-              cmdInitialize();
-              // Execute at least once before checking for completion, matching the v2 scheduler's
-              // execute-then-isFinished ordering.
-              while (true) {
-                cmdExecute();
-                if (cmdIsFinished()) {
-                  break;
-                }
-                coroutine.yield();
-              }
-              cmdEnd(false);
-            })
-        .whenCanceled(() -> cmdEnd(true))
+    return Command.requiring(driveMechanism)
+        .executing(this::cmdBody)
+        .whenExited(() -> cmdEnd(!finishedNaturally))
         .named("Trajectory_" + name);
   }
 
   /**
-   * Creates a command that will schedule <b>another</b> command that will follow the trajectory.
+   * Creates a command that schedules the trajectory command separately instead of running it
+   * itself.
    *
-   * <p>This can be useful when putting {@link AutoTrajectory} commands in sequences that require
-   * subsystems also required by in AutoTrajectory-bound subsystems.
+   * <p>Use this when a sequence needs to start a trajectory that requires a mechanism the sequence
+   * also requires.
    *
    * @return The command that will schedule the trajectory following command.
    */
   public Command spawnCmd() {
-    return Command.noRequirements(coroutine -> coroutine.fork(cmd()))
+    return Command.noRequirements(coroutine -> coroutine.scheduler().schedule(cmd()))
         .named("Trajectory_" + name + "_Spawner");
   }
 
@@ -249,16 +282,17 @@ public class AutoTrajectory {
    * @return A command that resets the robot's odometry.
    */
   public Command resetOdometry() {
-    return driveSubsystem
-        .run(
-            coroutine -> getInitialPose()
-                .ifPresentOrElse(
-                    resetOdometry,
-                    () -> {
-                      if (warnUser) {
-                        noInitialPose.addCause(name);
-                      }
-                    }))
+    return Command.requiring(driveMechanism)
+        .executing(
+            coroutine ->
+                getInitialPose()
+                    .ifPresentOrElse(
+                        resetOdometry,
+                        () -> {
+                          if (warnUser) {
+                            noInitialPose.addCause(name);
+                          }
+                        }))
         .named("Trajectory_ResetOdometry_" + name);
   }
 
@@ -272,7 +306,8 @@ public class AutoTrajectory {
    * @return The underlying {@link Trajectory} object.
    */
   @SuppressWarnings("unchecked")
-  public <SampleType extends TrajectorySample<SampleType>> Trajectory<SampleType> getRawTrajectory() {
+  public <SampleType extends TrajectorySample<SampleType>>
+      Trajectory<SampleType> getRawTrajectory() {
     return (Trajectory<SampleType>) trajectory;
   }
 
@@ -294,7 +329,7 @@ public class AutoTrajectory {
         (Consumer<SampleType>) controller,
         allianceCtx,
         (TrajectoryLogger<SampleType>) trajectoryLogger,
-        driveSubsystem,
+        driveMechanism,
         routine,
         bindings);
   }
@@ -317,7 +352,7 @@ public class AutoTrajectory {
         (Consumer<SampleType>) controller,
         allianceCtx,
         (TrajectoryLogger<SampleType>) trajectoryLogger,
-        driveSubsystem,
+        driveMechanism,
         routine,
         bindings);
   }
@@ -340,7 +375,7 @@ public class AutoTrajectory {
         (Consumer<SampleType>) controller,
         allianceCtx,
         (TrajectoryLogger<SampleType>) trajectoryLogger,
-        driveSubsystem,
+        driveMechanism,
         routine,
         bindings);
   }
@@ -386,119 +421,12 @@ public class AutoTrajectory {
   }
 
   /**
-   * Will get the velocities the trajectory starts at.
-   *
-   * <p>These are the velocities as the sample itself reports them: field-relative for a swerve
-   * trajectory, chassis-relative for a differential one. They are flipped if alliance flipping is
-   * enabled and the alliance supplier returns Red, which negates the components that mirroring
-   * reverses rather than just moving the pose.
-   *
-   * <p>This method returns an empty Optional if the trajectory is empty. This method returns an
-   * empty Optional if alliance flipping is enabled and the alliance supplier returns an empty
-   * Optional.
-   *
-   * @return The starting velocities
-   */
-  public Optional<ChassisVelocities> getInitialChassisVelocities() {
-    if (!allianceCtx.allianceKnownOrIgnored()) {
-      allianceNotReady.set(true);
-      return Optional.empty();
-    }
-    return trajectory.getInitialSample(allianceCtx.doFlip())
-        .map(TrajectorySample::getChassisVelocities);
-  }
-
-  /**
-   * Will get the velocities the trajectory ends at.
-   *
-   * <p>A path that is handing off to another one does not have to end at rest, so this is what says
-   * how fast the robot is still moving when it gets there.
-   *
-   * <p>These are the velocities as the sample itself reports them: field-relative for a swerve
-   * trajectory, chassis-relative for a differential one. They are flipped if alliance flipping is
-   * enabled and the alliance supplier returns Red, which negates the components that mirroring
-   * reverses rather than just moving the pose.
-   *
-   * <p>This method returns an empty Optional if the trajectory is empty. This method returns an
-   * empty Optional if alliance flipping is enabled and the alliance supplier returns an empty
-   * Optional.
-   *
-   * @return The ending velocities
-   */
-  public Optional<ChassisVelocities> getFinalChassisVelocities() {
-    if (!allianceCtx.allianceKnownOrIgnored()) {
-      allianceNotReady.set(true);
-      return Optional.empty();
-    }
-    return trajectory.getFinalSample(allianceCtx.doFlip())
-        .map(TrajectorySample::getChassisVelocities);
-  }
-
-  /**
-   * Will get the pose the trajectory starts at as it was drawn, without alliance flipping.
-   *
-   * <p>Unlike {@link #getInitialPose()} this does not wait on the alliance, because there is no
-   * flipping to wait for: it is the trajectory as the file has it. That makes it the end to use when
-   * comparing two trajectories to each other rather than driving one -- flipping moves both of them
-   * the same way, so two ends that meet unflipped still meet flipped.
-   *
-   * <p>This method returns an empty Optional if the trajectory is empty.
-   *
-   * @return The starting pose as drawn
-   */
-  public Optional<Pose2d> getUnflippedInitialPose() {
-    return trajectory.getInitialPose(false);
-  }
-
-  /**
-   * Will get the pose the trajectory ends at as it was drawn, without alliance flipping.
-   *
-   * <p>See {@link #getUnflippedInitialPose()} for why an unflipped end is the one to compare
-   * against another trajectory.
-   *
-   * <p>This method returns an empty Optional if the trajectory is empty.
-   *
-   * @return The ending pose as drawn
-   */
-  public Optional<Pose2d> getUnflippedFinalPose() {
-    return trajectory.getFinalPose(false);
-  }
-
-  /**
-   * Will get the velocities the trajectory starts at as it was drawn, without alliance flipping.
-   *
-   * <p>See {@link #getUnflippedInitialPose()} for why an unflipped end is the one to compare
-   * against another trajectory.
-   *
-   * <p>This method returns an empty Optional if the trajectory is empty.
-   *
-   * @return The starting velocities as drawn
-   */
-  public Optional<ChassisVelocities> getUnflippedInitialChassisVelocities() {
-    return trajectory.getInitialSample(false).map(TrajectorySample::getChassisVelocities);
-  }
-
-  /**
-   * Will get the velocities the trajectory ends at as it was drawn, without alliance flipping.
-   *
-   * <p>See {@link #getUnflippedInitialPose()} for why an unflipped end is the one to compare
-   * against another trajectory.
-   *
-   * <p>This method returns an empty Optional if the trajectory is empty.
-   *
-   * @return The ending velocities as drawn
-   */
-  public Optional<ChassisVelocities> getUnflippedFinalChassisVelocities() {
-    return trajectory.getFinalSample(false).map(TrajectorySample::getChassisVelocities);
-  }
-
-  /**
    * Returns a trigger that is true while the trajectory is scheduled.
    *
    * @return A trigger that is true while the trajectory is scheduled.
    */
   public Trigger active() {
-    return routine.active().and(new Trigger(Scheduler.getDefault(), routine.loop(), () -> this.isActive));
+    return routine.active().and(() -> this.isActive);
   }
 
   /**
@@ -514,8 +442,6 @@ public class AutoTrajectory {
 
   private Trigger enterExitTrigger(Trigger enter, Trigger exit) {
     return new Trigger(
-        Scheduler.getDefault(),
-        routine.loop(),
         new BooleanSupplier() {
           private boolean output = false;
 
@@ -548,8 +474,7 @@ public class AutoTrajectory {
    * @return a trigger that is true after the trajectory completes and the given delay
    */
   public Trigger doneDelayed(double seconds) {
-    return timeTrigger(seconds, inactiveTimer)
-        .and(new Trigger(Scheduler.getDefault(), routine.loop(), () -> isCompleted));
+    return timeTrigger(seconds, inactiveTimer).and(() -> isCompleted);
   }
 
   /**
@@ -580,40 +505,12 @@ public class AutoTrajectory {
     done().onTrue(otherTrajectory.cmd());
   }
 
+  /**
+   * Creates a trigger that is true for exactly one scheduler cycle: the first cycle in which the
+   * running {@code timer} has reached {@code targetTime}.
+   */
   private Trigger timeTrigger(double targetTime, Timer timer) {
-    // Make the trigger only be high for 1 cycle when the time has elapsed
-    return new Trigger(
-        Scheduler.getDefault(),
-        routine.loop(),
-        new BooleanSupplier() {
-          double lastTimestamp = -1.0;
-          OptionalInt pollTarget = OptionalInt.empty();
-
-          @Override
-          public boolean getAsBoolean() {
-            if (!timer.isRunning()) {
-              lastTimestamp = -1.0;
-              pollTarget = OptionalInt.empty();
-              return false;
-            }
-            double nowTimestamp = timer.get();
-            try {
-              boolean timeAligns = lastTimestamp < targetTime && nowTimestamp >= targetTime;
-              if (pollTarget.isEmpty() && timeAligns) {
-                pollTarget = OptionalInt.of(routine.pollCount());
-                return true;
-              } else if (pollTarget.isPresent() && routine.pollCount() == pollTarget.getAsInt()) {
-                return true;
-              } else if (pollTarget.isPresent()) {
-                pollTarget = OptionalInt.empty();
-                return false;
-              }
-              return false;
-            } finally {
-              lastTimestamp = nowTimestamp;
-            }
-          }
-        });
+    return new Trigger(() -> timer.isRunning() && timer.get() >= targetTime).risingEdge();
   }
 
   /**
@@ -628,7 +525,7 @@ public class AutoTrajectory {
       if (warnUser) {
         triggerTimeNegative.addCause(name);
       }
-      return new Trigger(Scheduler.getDefault(), routine.loop(), () -> false);
+      return new Trigger(() -> false);
     }
 
     // The timer should never exceed the total trajectory time so report this as a warning
@@ -636,7 +533,7 @@ public class AutoTrajectory {
       if (warnUser) {
         triggerTimeAboveMax.addCause(name);
       }
-      return new Trigger(Scheduler.getDefault(), routine.loop(), () -> false);
+      return new Trigger(() -> false);
     }
 
     return timeTrigger(timeSinceStart, activeTimer);
@@ -668,13 +565,9 @@ public class AutoTrajectory {
    */
   public Trigger atTime(String eventName) {
     boolean foundEvent = false;
-    Trigger trig = new Trigger(Scheduler.getDefault(), routine.loop(), () -> false);
+    Trigger trig = new Trigger(() -> false);
 
     for (var event : trajectory.getEvents(eventName)) {
-      // This could create a lot of objects, could be done a more efficient way
-      // with having it all be 1 trigger that just has a list of times and checks each one each
-      // cycle
-      // or something like that. If choreo starts proposing memory issues we can look into this.
       trig = trig.or(atTime(event.timestamp));
       foundEvent = true;
     }
@@ -714,26 +607,22 @@ public class AutoTrajectory {
   public Trigger atPose(Pose2d pose, double toleranceMeters, double toleranceRadians) {
     Pose2d flippedPose = ChoreoAllianceFlipUtil.flip(pose);
     return new Trigger(
-        () -> {
-          if (allianceCtx.allianceKnownOrIgnored()) {
-            final Pose2d currentPose = poseSupplier.get();
-            if (allianceCtx.doFlip()) {
-              boolean transValid = currentPose.getTranslation()
-                  .getDistance(flippedPose.getTranslation()) < toleranceMeters;
-              boolean rotValid = withinTolerance(
-                  currentPose.getRotation(), flippedPose.getRotation(), toleranceRadians);
-              return transValid && rotValid;
-            } else {
-              boolean transValid = currentPose.getTranslation().getDistance(pose.getTranslation()) < toleranceMeters;
-              boolean rotValid = withinTolerance(
-                  currentPose.getRotation(), pose.getRotation(), toleranceRadians);
-              return transValid && rotValid;
-            }
-          } else {
-            allianceNotReady.set(true);
-            return false;
-          }
-        })
+            () -> {
+              if (allianceCtx.allianceKnownOrIgnored()) {
+                final Pose2d currentPose = poseSupplier.get();
+                final Pose2d target = allianceCtx.doFlip() ? flippedPose : pose;
+                boolean transValid =
+                    currentPose.getTranslation().getDistance(target.getTranslation())
+                        < toleranceMeters;
+                boolean rotValid =
+                    withinTolerance(
+                        currentPose.getRotation(), target.getRotation(), toleranceRadians);
+                return transValid && rotValid;
+              } else {
+                allianceNotReady.set(true);
+                return false;
+              }
+            })
         .and(active());
   }
 
@@ -757,15 +646,12 @@ public class AutoTrajectory {
     Trigger trig = new Trigger(() -> false);
 
     for (var event : trajectory.getEvents(eventName)) {
-      // This could create a lot of objects, could be done a more efficient way
-      // with having it all be 1 trigger that just has a list of possess and checks each one each
-      // cycle or something like that.
-      // If choreo starts showing memory issues we can look into this.
-      Optional<Pose2d> poseOpt = trajectory
-          // don't mirror here because the poses are mirrored themselves
-          // this also lets atPose be called before the alliance is ready
-          .sampleAt(event.timestamp, false)
-          .map(TrajectorySample::getPose);
+      Optional<Pose2d> poseOpt =
+          trajectory
+              // don't mirror here because the poses are mirrored themselves
+              // this also lets atPose be called before the alliance is ready
+              .sampleAt(event.timestamp, false)
+              .map(TrajectorySample::getPose);
       if (poseOpt.isPresent()) {
         trig = trig.or(atPose(poseOpt.get(), toleranceMeters, toleranceRadians));
         foundEvent = true;
@@ -799,19 +685,19 @@ public class AutoTrajectory {
   public Trigger atTranslation(Translation2d translation, double toleranceMeters) {
     Translation2d flippedTranslation = ChoreoAllianceFlipUtil.flip(translation);
     return new Trigger(
-        () -> {
-          if (allianceCtx.allianceKnownOrIgnored()) {
-            final Translation2d currentTrans = poseSupplier.get().getTranslation();
-            if (allianceCtx.doFlip()) {
-              return currentTrans.getDistance(flippedTranslation) < toleranceMeters;
-            } else {
-              return currentTrans.getDistance(translation) < toleranceMeters;
-            }
-          } else {
-            allianceNotReady.set(true);
-            return false;
-          }
-        })
+            () -> {
+              if (allianceCtx.allianceKnownOrIgnored()) {
+                final Translation2d currentTrans = poseSupplier.get().getTranslation();
+                if (allianceCtx.doFlip()) {
+                  return currentTrans.getDistance(flippedTranslation) < toleranceMeters;
+                } else {
+                  return currentTrans.getDistance(translation) < toleranceMeters;
+                }
+              } else {
+                allianceNotReady.set(true);
+                return false;
+              }
+            })
         .and(active());
   }
 
@@ -834,16 +720,13 @@ public class AutoTrajectory {
     Trigger trig = new Trigger(() -> false);
 
     for (var event : trajectory.getEvents(eventName)) {
-      // This could create a lot of objects, could be done a more efficient way
-      // with having it all be 1 trigger that just has a list of poses and checks each one each
-      // cycle or something like that.
-      // If choreo starts showing memory issues we can look into this.
-      Optional<Translation2d> translationOpt = trajectory
-          // don't mirror here because the translations are mirrored themselves
-          // this also lets atTranslation be called before the alliance is ready
-          .sampleAt(event.timestamp, false)
-          .map(TrajectorySample::getPose)
-          .map(Pose2d::getTranslation);
+      Optional<Translation2d> translationOpt =
+          trajectory
+              // don't mirror here because the translations are mirrored themselves
+              // this also lets atTranslation be called before the alliance is ready
+              .sampleAt(event.timestamp, false)
+              .map(TrajectorySample::getPose)
+              .map(Pose2d::getTranslation);
       if (translationOpt.isPresent()) {
         trig = trig.or(atTranslation(translationOpt.get(), toleranceMeters));
         foundEvent = true;
@@ -868,10 +751,11 @@ public class AutoTrajectory {
    *     GUI</a>
    */
   public double[] collectEventTimes(String eventName) {
-    double[] times = trajectory.getEvents(eventName).stream()
-        .filter(e -> e.timestamp >= 0 && e.timestamp <= trajectory.getTotalTime())
-        .mapToDouble(e -> e.timestamp)
-        .toArray();
+    double[] times =
+        trajectory.getEvents(eventName).stream()
+            .filter(e -> e.timestamp >= 0 && e.timestamp <= trajectory.getTotalTime())
+            .mapToDouble(e -> e.timestamp)
+            .toArray();
 
     if (times.length == 0 && warnUser) {
       eventNotFound.addCause("collectEvents(" + eventName + ")");
@@ -896,10 +780,11 @@ public class AutoTrajectory {
     double[] times = collectEventTimes(eventName);
     Pose2d[] poses = new Pose2d[times.length];
     for (int i = 0; i < times.length; i++) {
-      Pose2d pose = trajectory
-          .sampleAt(times[i], false)
-          .map(TrajectorySample::getPose)
-          .get(); // the event times are guaranteed to be valid
+      Pose2d pose =
+          trajectory
+              .sampleAt(times[i], false)
+              .map(TrajectorySample::getPose)
+              .get(); // the event times are guaranteed to be valid
       poses[i] = pose;
     }
     return poses;
@@ -908,5 +793,10 @@ public class AutoTrajectory {
   @Override
   public boolean equals(Object obj) {
     return obj instanceof AutoTrajectory traj && name.equals(traj.name);
+  }
+
+  @Override
+  public int hashCode() {
+    return name.hashCode();
   }
 }

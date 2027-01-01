@@ -7,6 +7,7 @@ import java.util.Optional;
 import choreo.trajectory.EventMarker;
 import choreo.trajectory.SwerveSample;
 import choreo.trajectory.Trajectory;
+import first.lib.util.ChoreoCoordinates;
 
 /**
  * A path drawn in Choreo, with the event markers on it.
@@ -28,6 +29,11 @@ public record AutoPath(String name, Trajectory<SwerveSample> trajectory, boolean
 
   /** A path that starts closer than this to the middle of the field is on neither side yet. */
   private static final double kMiddleMeters = 0.5;
+
+  static {
+    // Here because every path the robot drives is one of these, however it was made.
+    ChoreoCoordinates.setUpFlipping();
+  }
 
   /** The same path on the other side of the field, as the drivers see it. */
   public AutoPath mirrored() {

@@ -15,7 +15,7 @@ import org.wpilib.math.geometry.Translation3d;
 import org.wpilib.units.measure.Distance;
 import org.wpilib.units.measure.Time;
 
-import choreo.util.ChoreoAllianceFlipUtil.Flipper;
+import first.lib.util.GeometryUtil;
 
 /**
  * Where things are on the field, in WPILib's 2027 coordinates.
@@ -52,7 +52,7 @@ public final class FieldConstants {
 
   /** This alliance's own hub. Blue until the driver station says otherwise. */
   public static Translation3d getHubPosition3d() {
-    return isRedAlliance() ? Flipper.FRC_CURRENT.flip(BLUE_HUB_POSITION) : BLUE_HUB_POSITION;
+    return isRedAlliance() ? GeometryUtil.flip(BLUE_HUB_POSITION) : BLUE_HUB_POSITION;
   }
 
   public static Translation2d getHubPosition2d() {
