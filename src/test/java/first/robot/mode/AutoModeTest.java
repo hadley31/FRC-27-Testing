@@ -67,6 +67,8 @@ class AutoModeTest {
     pickSide("Left");
     // Somewhere no path starts, so that it shows whether the robot is put where the auto starts.
     onRobot(() -> robot().state.resetPose(new Pose2d(7.0, 0.0, Rotation2d.ZERO)));
+    // Or the last shot of the test before this one would pass for the first of this one.
+    waitFor("the feeder to stop", 3, () -> Math.abs(feederRpm()) < 100);
   }
 
   @AfterEach
@@ -113,6 +115,8 @@ class AutoModeTest {
     Translation2d start = new Translation2d(-kStart.getX(), kStart.getY());
     enable();
     waitFor("the robot to be put at the start", 1, () -> distanceTo(start) < 0.3);
+    // Until the auto says so itself, this is the step the one before it got to.
+    waitFor("the first path", 1, () -> currentStep() == 0);
     waitFor("the next path, once the chassis has aimed the shot", 8, () -> currentStep() == 1);
     waitFor("the auto to finish", 4, () -> currentStep() == 2);
     assertTrue(distanceTo(start) < 0.3, "back at " + pose());

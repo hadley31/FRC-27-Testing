@@ -21,7 +21,7 @@ public record AutoPlan(List<Step> steps) {
     }
 
     /** Does one thing without driving. */
-    record Perform(AutoAction action, Time timeLimit) implements Step {
+    record Stationary(AutoAction action, Time timeLimit) implements Step {
     }
   }
 

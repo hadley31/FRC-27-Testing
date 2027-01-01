@@ -196,7 +196,7 @@ class AutoRunnerTest {
   void anActionCanBeAStepOfItsOwn() {
     AutoAction wait = AutoAction.kWait;
     double startedAt = Timer.getTimestamp();
-    start(new AutoPlan.Step.Perform(wait, Seconds.of(0.3)), drive(path("Out", kStart, kShootSpot, 0.05)));
+    start(new AutoPlan.Step.Stationary(wait, Seconds.of(0.3)), drive(path("Out", kStart, kShootSpot, 0.05)));
     runToEnd();
 
     assertEquals(List.of("start Out", "end Out"), m_log);
@@ -220,7 +220,7 @@ class AutoRunnerTest {
   void anActionLeftRunningGivesTheDrivetrainBackToTheNextPath() {
     start(
         drive(path("Out", kStart, kShootSpot, 0.05, marker(0.05, "Take Drive"))),
-        new AutoPlan.Step.Perform(AutoAction.kWait, Seconds.of(0.1)),
+        new AutoPlan.Step.Stationary(AutoAction.kWait, Seconds.of(0.1)),
         drive(path("Back", kShootSpot, kStart, 0.05)));
     runToEnd();
 
@@ -245,7 +245,7 @@ class AutoRunnerTest {
   void theRobotIsPlacedAtTheStartOfTheFirstPathForItsAlliance() {
     setAlliance(AllianceStationID.RED_1);
     start(
-        new AutoPlan.Step.Perform(AutoAction.kWait, Seconds.of(0.05)),
+        new AutoPlan.Step.Stationary(AutoAction.kWait, Seconds.of(0.05)),
         drive(path("Out", kStart, kShootSpot, 0.05)));
     loop();
 

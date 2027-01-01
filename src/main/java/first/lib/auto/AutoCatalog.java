@@ -239,7 +239,7 @@ public final class AutoCatalog {
         if (!action.isAwaited()) {
           return Result.rejected(where + "'" + name + "' only works as a marker on a path");
         }
-        parsed.add(new AutoPlan.Step.Perform(action, timeLimit.orElse(action.timeLimit().get())));
+        parsed.add(new AutoPlan.Step.Stationary(action, timeLimit.orElse(action.timeLimit().get())));
         continue;
       }
 

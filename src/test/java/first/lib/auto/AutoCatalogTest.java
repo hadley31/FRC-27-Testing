@@ -84,9 +84,9 @@ class AutoCatalogTest {
 
     assertEquals(
         List.of(
-            new AutoPlan.Step.Perform(kShoot, Seconds.of(5)),
+            new AutoPlan.Step.Stationary(kShoot, Seconds.of(5)),
             new AutoPlan.Step.Drive(kOut, Optional.empty()),
-            new AutoPlan.Step.Perform(AutoAction.kWait, Seconds.of(1.5)),
+            new AutoPlan.Step.Stationary(AutoAction.kWait, Seconds.of(1.5)),
             new AutoPlan.Step.Drive(kBack, Optional.empty()),
             new AutoPlan.Step.Drive(kRollingOut, Optional.of(Seconds.of(3)))),
         plan.steps());
@@ -103,7 +103,8 @@ class AutoCatalogTest {
     AutoCatalog catalog = catalog(kOut, kBack);
 
     assertRejected("Step 1: 'Back' cannot be the first path", catalog.parse(List.of("Back"), AutoSide.LEFT));
-    assertRejected("Step 2: 'Out' does not start where 'Out' ends", catalog.parse(List.of("Out", "Out"), AutoSide.LEFT));
+    assertRejected("Step 2: 'Out' does not start where 'Out' ends",
+        catalog.parse(List.of("Out", "Out"), AutoSide.LEFT));
     assertRejected(
         "Step 3: 'Out' does not start where 'Out' ends", catalog.parse(List.of("Out", "Shoot", "Out"), AutoSide.LEFT));
     assertRejected("no path or action called 'Uot'", catalog.parse(List.of("Uot"), AutoSide.LEFT));

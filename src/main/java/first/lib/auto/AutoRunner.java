@@ -98,7 +98,7 @@ public final class AutoRunner {
       Logger.recordOutput("Auto/CurrentStep", i);
       switch (plan.steps().get(i)) {
         case AutoPlan.Step.Drive drive -> follow(coroutine, drive.path(), drive.timeLimit());
-        case AutoPlan.Step.Perform perform -> perform(coroutine, perform.action(), perform.timeLimit());
+        case AutoPlan.Step.Stationary perform -> perform(coroutine, perform.action(), perform.timeLimit());
       }
     }
     Logger.recordOutput("Auto/CurrentStep", plan.steps().size());
